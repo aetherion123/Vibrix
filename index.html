@@ -33,6 +33,74 @@
 <body class="bg-[#050814] text-slate-100 font-sans antialiased selection:bg-cyan-500/30 selection:text-cyan-200">
   <div id="root"></div>
 
+  <!-- Google Cloud Firestore Real-Time Bridge -->
+  <script type="module">
+    import { initializeApp } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-app.js";
+    import { getAuth, signInAnonymously, signInWithCustomToken, onAuthStateChanged } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-auth.js";
+    import { getFirestore, doc, setDoc, onSnapshot } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js";
+
+    window.__vibrixCloud = {
+      ready: false,
+      db: null,
+      auth: null,
+      user: null,
+      appId: typeof __app_id !== 'undefined' ? __app_id : 'vibrix-8f85a',
+      docRef: null,
+      setDoc,
+      onSnapshot
+    };
+
+    const defaultFirebaseConfig = {
+      apiKey: "AIzaSyC2_yavNMnWUVK6NzXcJ_hkKeAyKCSBFBk",
+      authDomain: "vibrix-8f85a.firebaseapp.com",
+      projectId: "vibrix-8f85a",
+      storageBucket: "vibrix-8f85a.firebasestorage.app",
+      messagingSenderId: "58561134718",
+      appId: "1:58561134718:web:f29c67dc7658866ba9982f",
+      measurementId: "G-YFKRJVLYGZ"
+    };
+
+    try {
+      const firebaseConfig = typeof __firebase_config !== 'undefined'
+        ? JSON.parse(__firebase_config)
+        : defaultFirebaseConfig;
+
+      if (firebaseConfig && firebaseConfig.apiKey) {
+        const app = initializeApp(firebaseConfig);
+        const auth = getAuth(app);
+        const db = getFirestore(app);
+
+        window.__vibrixCloud.auth = auth;
+        window.__vibrixCloud.db = db;
+
+        if (typeof __initial_auth_token !== 'undefined' && __initial_auth_token) {
+          await signInWithCustomToken(auth, __initial_auth_token);
+        } else {
+          await signInAnonymously(auth);
+        }
+
+        onAuthStateChanged(auth, (user) => {
+          window.__vibrixCloud.user = user;
+          if (user) {
+            window.__vibrixCloud.docRef = doc(
+              db,
+              'artifacts',
+              window.__vibrixCloud.appId,
+              'public',
+              'data',
+              'vibrix_platform_state',
+              'live_master'
+            );
+            window.__vibrixCloud.ready = true;
+            window.dispatchEvent(new Event('vibrix-cloud-ready'));
+          }
+        });
+      }
+    } catch (err) {
+      console.warn('Cloud sync initialized in local fallback mode:', err);
+    }
+  </script>
+
   <script type="text/babel">
     const { useState, useEffect, useMemo, useRef } = React;
 
@@ -286,6 +354,28 @@
         frtBalance: '0',
         status: 'ACTIVE'
       });
+      const [showAddUserModal, setShowAddUserModal] = useState(false);
+      const [newUserRole, setNewUserRole] = useState('ADMIN'); // ADMIN | USER
+      const [newUserForm, setNewUserForm] = useState({
+        name: '',
+        email: '',
+        phone: '',
+        passwordHash: '',
+        balance: '0',
+        frtBalance: '0',
+        gaSecret: generateRandomBase32Secret(),
+        gaEnabled: true
+      });
+      const [editingAdminId, setEditingAdminId] = useState(null);
+      const [editAdminForm, setEditAdminForm] = useState({
+        name: '',
+        email: '',
+        phone: '',
+        passwordHash: '',
+        gaSecret: '',
+        gaEnabled: true,
+        status: 'ACTIVE'
+      });
       const [adminCredForm, setAdminCredForm] = useState({
         name: 'System Compliance Lead',
         email: 'admin@vibrix.io',
@@ -424,6 +514,123 @@
           createdAt: '15:09:42'
         }
       ]);
+
+      // Google Cloud Firestore Real-Time State Synchronization
+      const [cloudSyncStatus, setCloudSyncStatus] = useState('CONNECTING'); // CONNECTING | LIVE | LOCAL
+      const isApplyingRemoteRef = useRef(false);
+      const lastSyncedHashRef = useRef('');
+
+      useEffect(() => {
+        let unsubscribe = null;
+
+        const attachFirestoreListener = () => {
+          const cloud = window.__vibrixCloud;
+          if (!cloud || !cloud.ready || !cloud.docRef || !cloud.user) return;
+
+          setCloudSyncStatus('LIVE');
+          unsubscribe = cloud.onSnapshot(
+            cloud.docRef,
+            (snapshot) => {
+              if (!snapshot.exists()) return;
+              const data = snapshot.data();
+              if (!data) return;
+
+              const incomingHash = JSON.stringify({
+                users: data.users,
+                vaults: data.vaults,
+                deposits: data.deposits,
+                withdrawals: data.withdrawals,
+                config: data.config,
+                tierStates: data.tierStates,
+                roundHistory: data.roundHistory,
+                userPredictions: data.userPredictions,
+                auditLogs: data.auditLogs
+              });
+
+              if (incomingHash === lastSyncedHashRef.current) return;
+              lastSyncedHashRef.current = incomingHash;
+              isApplyingRemoteRef.current = true;
+
+              if (Array.isArray(data.users) && data.users.length > 0) setUsers(data.users);
+              if (data.vaults) setVaults(data.vaults);
+              if (Array.isArray(data.deposits)) setDeposits(data.deposits);
+              if (Array.isArray(data.withdrawals)) setWithdrawals(data.withdrawals);
+              if (data.config) setConfig(data.config);
+              if (data.tierStates) setTierStates(data.tierStates);
+              if (Array.isArray(data.roundHistory)) setRoundHistory(data.roundHistory);
+              if (Array.isArray(data.userPredictions)) setUserPredictions(data.userPredictions);
+              if (Array.isArray(data.auditLogs)) setAuditLogs(data.auditLogs);
+
+              setTimeout(() => {
+                isApplyingRemoteRef.current = false;
+              }, 80);
+            },
+            (err) => {
+              console.warn('Firestore snapshot error:', err);
+              setCloudSyncStatus('LOCAL');
+            }
+          );
+        };
+
+        if (window.__vibrixCloud?.ready) {
+          attachFirestoreListener();
+        } else {
+          window.addEventListener('vibrix-cloud-ready', attachFirestoreListener);
+          const fallbackTimer = setTimeout(() => {
+            if (!window.__vibrixCloud?.ready) setCloudSyncStatus('LOCAL');
+          }, 3000);
+          return () => {
+            window.removeEventListener('vibrix-cloud-ready', attachFirestoreListener);
+            clearTimeout(fallbackTimer);
+            if (unsubscribe) unsubscribe();
+          };
+        }
+
+        return () => {
+          if (unsubscribe) unsubscribe();
+        };
+      }, []);
+
+      // Push local state mutations to Google Cloud Firestore in real time
+      useEffect(() => {
+        const cloud = window.__vibrixCloud;
+        if (!cloud || !cloud.ready || !cloud.docRef || !cloud.user) return;
+        if (isApplyingRemoteRef.current) return;
+
+        const payload = {
+          users,
+          vaults,
+          deposits,
+          withdrawals,
+          config,
+          tierStates,
+          roundHistory,
+          userPredictions,
+          auditLogs,
+          updatedAt: Date.now()
+        };
+
+        const currentHash = JSON.stringify({
+          users,
+          vaults,
+          deposits,
+          withdrawals,
+          config,
+          tierStates,
+          roundHistory,
+          userPredictions,
+          auditLogs
+        });
+
+        if (currentHash === lastSyncedHashRef.current) return;
+        lastSyncedHashRef.current = currentHash;
+
+        const debounceSave = setTimeout(() => {
+          cloud.setDoc(cloud.docRef, payload, { merge: true }).catch(() => {});
+        }, 250);
+
+        return () => clearTimeout(debounceSave);
+      }, [users, vaults, deposits, withdrawals, config, tierStates, roundHistory, userPredictions, auditLogs]);
 
       // Sync adminCredForm when currentUser is an ADMIN
       useEffect(() => {
@@ -602,6 +809,139 @@
           frtBalance: String(player.frtBalance ?? 0),
           status: player.status
         });
+      };
+
+      const handleCreateNewAccount = (e) => {
+        e.preventDefault();
+        if (!newUserForm.name.trim() || !newUserForm.email.trim() || newUserForm.passwordHash.trim().length < 4) {
+          notify('error', 'Enter name, valid email, and password (min 4 characters).');
+          return;
+        }
+        const emailExists = users.some(
+          u => u.email.toLowerCase() === newUserForm.email.trim().toLowerCase()
+        );
+        if (emailExists) {
+          notify('error', 'An account with this email already exists.');
+          return;
+        }
+
+        const isAdminRole = newUserRole === 'ADMIN';
+        const newId = isAdminRole
+          ? `ADM-${Math.floor(10000 + Math.random() * 90000)}`
+          : `USR-${Math.floor(10000 + Math.random() * 90000)}`;
+
+        const createdUser = {
+          id: newId,
+          name: newUserForm.name.trim(),
+          email: newUserForm.email.trim(),
+          phone: newUserForm.phone.trim() || '+91 9000000000',
+          passwordHash: newUserForm.passwordHash.trim(),
+          role: newUserRole,
+          balance: isAdminRole ? 0 : Math.max(0, parseFloat(newUserForm.balance) || 0),
+          lockedBalance: 0,
+          frtBalance: isAdminRole ? 0 : Math.max(0, parseFloat(newUserForm.frtBalance) || 0),
+          ...(isAdminRole
+            ? {
+                admin2faPin: '2026',
+                gaSecret: newUserForm.gaSecret || generateRandomBase32Secret(),
+                gaEnabled: newUserForm.gaEnabled,
+                gaLocked: false
+              }
+            : {}),
+          status: 'ACTIVE',
+          createdAt: new Date().toLocaleString()
+        };
+
+        setUsers(prev => [createdUser, ...prev]);
+        setAuditLogs(prev => [
+          {
+            id: `AUD-${Date.now().toString().slice(-4)}`,
+            actor: currentUser.id,
+            action: isAdminRole ? 'ADMIN_ACCOUNT_ADDED' : 'PLAYER_ACCOUNT_ADDED',
+            detail: `Created ${newUserRole} ${newId} (${createdUser.name} • ${createdUser.email})`,
+            time: new Date().toLocaleTimeString()
+          },
+          ...prev
+        ]);
+        setShowAddUserModal(false);
+        setNewUserForm({
+          name: '',
+          email: '',
+          phone: '',
+          passwordHash: '',
+          balance: '0',
+          frtBalance: '0',
+          gaSecret: generateRandomBase32Secret(),
+          gaEnabled: true
+        });
+        notify('success', `New ${isAdminRole ? 'Admin' : 'Player'} (${createdUser.name}) added!`);
+      };
+
+      const startEditAdminAccount = (adm) => {
+        setEditingAdminId(adm.id);
+        setEditAdminForm({
+          name: adm.name,
+          email: adm.email,
+          phone: adm.phone,
+          passwordHash: adm.passwordHash,
+          gaSecret: adm.gaSecret || 'JBSWY3DPEHPK3PXP',
+          gaEnabled: adm.gaEnabled ?? true,
+          status: adm.status
+        });
+      };
+
+      const handleSaveEditedAdmin = (admId) => {
+        if (!editAdminForm.name.trim() || !editAdminForm.email.trim() || editAdminForm.passwordHash.trim().length < 4) {
+          notify('error', 'Enter valid admin name, email, and password (min 4 chars).');
+          return;
+        }
+        setUsers(prev =>
+          prev.map(u =>
+            u.id === admId
+              ? {
+                  ...u,
+                  name: editAdminForm.name.trim(),
+                  email: editAdminForm.email.trim(),
+                  phone: editAdminForm.phone.trim(),
+                  passwordHash: editAdminForm.passwordHash.trim(),
+                  gaSecret: editAdminForm.gaSecret.trim() || u.gaSecret,
+                  gaEnabled: editAdminForm.gaEnabled,
+                  status: editAdminForm.status
+                }
+              : u
+          )
+        );
+        setAuditLogs(prev => [
+          {
+            id: `AUD-${Date.now().toString().slice(-4)}`,
+            actor: currentUser.id,
+            action: 'ADMIN_ACCOUNT_EDITED',
+            detail: `Updated Admin ${admId} (${editAdminForm.name} • ${editAdminForm.email})`,
+            time: new Date().toLocaleTimeString()
+          },
+          ...prev
+        ]);
+        setEditingAdminId(null);
+        notify('success', `Admin ${admId} updated successfully.`);
+      };
+
+      const handleDeleteAccount = (targetUser) => {
+        if (targetUser.id === currentUser.id) {
+          notify('error', 'You cannot delete your currently logged-in admin account.');
+          return;
+        }
+        setUsers(prev => prev.filter(u => u.id !== targetUser.id));
+        setAuditLogs(prev => [
+          {
+            id: `AUD-${Date.now().toString().slice(-4)}`,
+            actor: currentUser.id,
+            action: 'ACCOUNT_REMOVED',
+            detail: `Removed ${targetUser.role} ${targetUser.id} (${targetUser.name})`,
+            time: new Date().toLocaleTimeString()
+          },
+          ...prev
+        ]);
+        notify('success', `${targetUser.role} account ${targetUser.name} removed.`);
       };
 
       const handleSaveEditedPlayer = (playerId) => {
@@ -1330,6 +1670,7 @@
         const pendingDepositsCount = deposits.filter(d => d.status === 'PENDING').length;
         const pendingWithdrawalsCount = withdrawals.filter(w => w.status === 'PENDING').length;
         const playerUsers = users.filter(u => u.role === 'USER');
+        const adminUsers = users.filter(u => u.role === 'ADMIN');
 
         return (
           <div className="min-h-screen bg-[#050814] text-slate-100 flex flex-col lg:flex-row pb-24 lg:pb-0">
@@ -1441,6 +1782,176 @@
               </div>
             )}
 
+            {/* Add New Admin / Player Modal */}
+            {showAddUserModal && (
+              <div className="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center p-4">
+                <form
+                  onSubmit={handleCreateNewAccount}
+                  className="w-full max-w-md bg-[#0B1124] border border-indigo-500/40 rounded-3xl p-6 space-y-4 shadow-2xl"
+                >
+                  <div className="flex items-center justify-between">
+                    <h3 className="text-base font-black text-white">
+                      Add New {newUserRole === 'ADMIN' ? 'Admin' : 'Player'}
+                    </h3>
+                    <button
+                      type="button"
+                      onClick={() => setShowAddUserModal(false)}
+                      className="p-1.5 rounded-xl bg-white/5 text-slate-400 hover:text-white"
+                    >
+                      <Icon name="x" className="w-4 h-4" />
+                    </button>
+                  </div>
+
+                  {/* Role Switcher */}
+                  <div className="grid grid-cols-2 gap-1.5 p-1 rounded-2xl bg-[#060916] border border-indigo-500/25">
+                    <button
+                      type="button"
+                      onClick={() => setNewUserRole('ADMIN')}
+                      className={`py-2 rounded-xl text-xs font-black transition-all ${
+                        newUserRole === 'ADMIN'
+                          ? 'bg-fuchsia-600 text-white shadow'
+                          : 'text-slate-400 hover:text-white'
+                      }`}
+                    >
+                      Admin Account
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setNewUserRole('USER')}
+                      className={`py-2 rounded-xl text-xs font-black transition-all ${
+                        newUserRole === 'USER'
+                          ? 'bg-emerald-600 text-white shadow'
+                          : 'text-slate-400 hover:text-white'
+                      }`}
+                    >
+                      Player Account
+                    </button>
+                  </div>
+
+                  <div className="space-y-3 text-xs">
+                    <div>
+                      <label className="text-slate-400 block mb-1">Full Name</label>
+                      <input
+                        type="text"
+                        required
+                        value={newUserForm.name}
+                        onChange={e => setNewUserForm({ ...newUserForm, name: e.target.value })}
+                        placeholder={newUserRole === 'ADMIN' ? 'Operations Admin' : 'Player Name'}
+                        className="w-full px-3 py-2.5 rounded-xl bg-[#060916] border border-indigo-500/30 text-white"
+                      />
+                    </div>
+
+                    <div className="grid grid-cols-2 gap-2.5">
+                      <div>
+                        <label className="text-slate-400 block mb-1">Email</label>
+                        <input
+                          type="email"
+                          required
+                          value={newUserForm.email}
+                          onChange={e => setNewUserForm({ ...newUserForm, email: e.target.value })}
+                          placeholder="user@vibrix.io"
+                          className="w-full px-3 py-2.5 rounded-xl bg-[#060916] border border-indigo-500/30 text-white"
+                        />
+                      </div>
+                      <div>
+                        <label className="text-slate-400 block mb-1">Mobile</label>
+                        <input
+                          type="text"
+                          value={newUserForm.phone}
+                          onChange={e => setNewUserForm({ ...newUserForm, phone: e.target.value })}
+                          placeholder="+91 9876543210"
+                          className="w-full px-3 py-2.5 rounded-xl bg-[#060916] border border-indigo-500/30 text-white"
+                        />
+                      </div>
+                    </div>
+
+                    <div>
+                      <label className="text-fuchsia-300 font-bold block mb-1">Login Password</label>
+                      <input
+                        type="text"
+                        required
+                        value={newUserForm.passwordHash}
+                        onChange={e => setNewUserForm({ ...newUserForm, passwordHash: e.target.value })}
+                        placeholder="Min 4 characters"
+                        className="w-full px-3 py-2.5 rounded-xl bg-[#060916] border border-fuchsia-500/40 font-mono text-fuchsia-200"
+                      />
+                    </div>
+
+                    {newUserRole === 'ADMIN' ? (
+                      <div className="p-3 rounded-2xl bg-[#060916] border border-cyan-500/30 space-y-2">
+                        <div className="flex items-center justify-between">
+                          <span className="text-[11px] font-bold text-cyan-300">
+                            Google Authenticator Key
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setNewUserForm({ ...newUserForm, gaSecret: generateRandomBase32Secret() })
+                            }
+                            className="text-[10px] text-amber-300 font-bold hover:underline"
+                          >
+                            Regenerate Key
+                          </button>
+                        </div>
+                        <div className="font-mono text-xs text-amber-300 bg-[#0B1124] px-2.5 py-1.5 rounded-lg border border-indigo-500/25">
+                          {newUserForm.gaSecret}
+                        </div>
+                        <label className="flex items-center gap-2 text-[11px] text-slate-300 cursor-pointer">
+                          <input
+                            type="checkbox"
+                            checked={newUserForm.gaEnabled}
+                            onChange={e =>
+                              setNewUserForm({ ...newUserForm, gaEnabled: e.target.checked })
+                            }
+                          />
+                          Require Google Authenticator on Login
+                        </label>
+                      </div>
+                    ) : (
+                      <div className="grid grid-cols-2 gap-2.5">
+                        <div>
+                          <label className="text-emerald-300 font-bold block mb-1">Initial Balance ($)</label>
+                          <input
+                            type="number"
+                            step="0.01"
+                            value={newUserForm.balance}
+                            onChange={e => setNewUserForm({ ...newUserForm, balance: e.target.value })}
+                            className="w-full px-3 py-2 rounded-xl bg-[#060916] border border-emerald-500/30 text-white"
+                          />
+                        </div>
+                        <div>
+                          <label className="text-amber-300 font-bold block mb-1">Initial FRT Tokens</label>
+                          <input
+                            type="number"
+                            step="1"
+                            value={newUserForm.frtBalance}
+                            onChange={e => setNewUserForm({ ...newUserForm, frtBalance: e.target.value })}
+                            className="w-full px-3 py-2 rounded-xl bg-[#060916] border border-amber-500/30 text-amber-300"
+                          />
+                        </div>
+                      </div>
+                    )}
+                  </div>
+
+                  <div className="flex gap-2.5 pt-2">
+                    <button
+                      type="button"
+                      onClick={() => setShowAddUserModal(false)}
+                      className="flex-1 py-2.5 rounded-xl bg-white/5 text-xs font-bold text-slate-300"
+                    >
+                      Cancel
+                    </button>
+                    <button
+                      type="submit"
+                      className="flex-1 py-2.5 rounded-xl bg-gradient-to-r from-cyan-500 to-indigo-600 text-white text-xs font-black"
+                    >
+                      Create {newUserRole === 'ADMIN' ? 'Admin' : 'Player'}
+                    </button>
+                  </div>
+                </form>
+              </div>
+            )}
+
             {/* Desktop Sidebar */}
             <aside className="hidden lg:flex lg:w-72 lg:flex-col bg-[#080D1E] border-r border-indigo-500/20 p-5 justify-between shrink-0">
               <div className="space-y-6">
@@ -1460,7 +1971,7 @@
                   </span>
                   {[
                     { id: 'LIVE', label: 'Live Telemetry', icon: 'activity' },
-                    { id: 'PLAYERS', label: `Players (${playerUsers.length})`, icon: 'users' },
+                    { id: 'PLAYERS', label: `Users & Admins (${users.length})`, icon: 'users' },
                     { id: 'DEPOSITS', label: 'Deposits', badge: pendingDepositsCount, icon: 'arrow-down-left' },
                     { id: 'WITHDRAWALS', label: 'Payouts', badge: pendingWithdrawalsCount, icon: 'arrow-up-right' }
                   ].map(item => {
@@ -1571,23 +2082,49 @@
                 <div>
                   <h2 className="text-base md:text-lg font-black text-white">
                     {adminTab === 'LIVE' && 'Live Multi-Tier Telemetry & Profit Advisor'}
-                    {adminTab === 'PLAYERS' && 'Player Accounts, Passwords & FRT Wallets'}
+                    {adminTab === 'PLAYERS' && 'Admins & Players Management (Add & Edit All)'}
                     {adminTab === 'DEPOSITS' && 'BEP20 Deposit Verification'}
                     {adminTab === 'WITHDRAWALS' && 'Payout & Withdrawal Queue'}
                     {adminTab === 'FINANCE' && 'Financials & House P&L'}
                     {adminTab === 'VAULTS' && 'Unified BEP20 Vault & Custom QR'}
-                    {adminTab === 'CONFIG' && 'FRT Token Rate & Admin Security'}
+                    {adminTab === 'CONFIG' && 'Edit Multipliers, FRT Rate & Admin Security'}
                     {adminTab === 'COMPLIANCE' && 'Audit Trail & Security Governance'}
                   </h2>
-                  <p className="text-[11px] text-slate-400">
-                    House Net P&L:{' '}
-                    <span className="text-emerald-400 font-extrabold">
-                      ${financeStats.netHouseProfit.toFixed(2)}
-                    </span>{' '}
-                    • FRT Rate: <span className="text-amber-300 font-bold">{config.frtPerDollar} FRT / $1</span>
+                  <p className="text-[11px] text-slate-400 flex flex-wrap items-center gap-2">
+                    <span>
+                      House Net P&L:{' '}
+                      <span className="text-emerald-400 font-extrabold">
+                        ${financeStats.netHouseProfit.toFixed(2)}
+                      </span>
+                    </span>
+                    <span>•</span>
+                    <span>
+                      FRT Rate: <span className="text-amber-300 font-bold">{config.frtPerDollar} FRT / $1</span>
+                    </span>
+                    <span>•</span>
+                    <span
+                      className={`px-2 py-0.5 rounded-full text-[9px] font-black ${
+                        cloudSyncStatus === 'LIVE'
+                          ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/40'
+                          : 'bg-cyan-500/15 text-cyan-300 border border-cyan-500/30'
+                      }`}
+                    >
+                      {cloudSyncStatus === 'LIVE' ? '● CLOUD REAL-TIME SYNC' : '● LOCAL SESSION'}
+                    </span>
                   </p>
                 </div>
                 <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setNewUserRole('ADMIN');
+                      setShowAddUserModal(true);
+                    }}
+                    className="px-3 py-2 rounded-2xl bg-gradient-to-r from-fuchsia-600 to-indigo-600 hover:brightness-110 text-white text-xs font-black flex items-center gap-1.5 shadow"
+                  >
+                    <Icon name="user-plus" className="w-3.5 h-3.5" />
+                    <span>+ Add Admin / Player</span>
+                  </button>
                   <button
                     type="button"
                     onClick={() => setConfig(prev => ({ ...prev, isPaused: !prev.isPaused }))}
@@ -1910,155 +2447,346 @@
                 </div>
               )}
 
-              {/* TAB 2: PLAYERS COMPACT GRID CARDS */}
+              {/* TAB 2: ADMINS & PLAYERS COMPACT GRID CARDS */}
               {adminTab === 'PLAYERS' && (
-                <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-                  {playerUsers.map(player => {
-                    const isEditing = editingPlayerId === player.id;
-                    return (
-                      <div
-                        key={player.id}
-                        className="bg-[#0B1124]/95 border border-indigo-500/30 rounded-3xl p-4 space-y-3 shadow-lg"
+                <div className="space-y-6">
+                  {/* Admin Accounts Section */}
+                  <div className="space-y-3">
+                    <div className="flex items-center justify-between">
+                      <h3 className="text-sm font-black text-fuchsia-300 flex items-center gap-2">
+                        <Icon name="shield" className="w-4 h-4" />
+                        <span>Administrator Accounts ({adminUsers.length})</span>
+                      </h3>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setNewUserRole('ADMIN');
+                          setShowAddUserModal(true);
+                        }}
+                        className="px-3 py-1.5 rounded-xl bg-fuchsia-600 hover:bg-fuchsia-500 text-white text-xs font-black"
                       >
-                        <div className="flex items-start justify-between">
-                          <div>
-                            <div className="text-sm font-black text-white">{player.name}</div>
-                            <div className="text-[11px] text-slate-400">{player.email}</div>
-                            <div className="text-[10px] font-mono text-slate-500">{player.phone}</div>
-                          </div>
-                          <span
-                            className={`px-2 py-0.5 rounded-full text-[10px] font-extrabold ${
-                              player.status === 'ACTIVE'
-                                ? 'bg-emerald-500/15 text-emerald-300 border border-emerald-500/30'
-                                : 'bg-rose-500/15 text-rose-300 border border-rose-500/30'
-                            }`}
+                        + Add New Admin
+                      </button>
+                    </div>
+
+                    <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+                      {adminUsers.map(adm => {
+                        const isEditingAdm = editingAdminId === adm.id;
+                        return (
+                          <div
+                            key={adm.id}
+                            className="bg-[#0B1124]/95 border border-fuchsia-500/35 rounded-3xl p-4 space-y-3 shadow-lg"
                           >
-                            {player.status}
-                          </span>
-                        </div>
+                            <div className="flex items-start justify-between">
+                              <div>
+                                <div className="text-sm font-black text-white flex items-center gap-1.5">
+                                  <span>{adm.name}</span>
+                                  {adm.id === currentUser.id && (
+                                    <span className="px-1.5 py-0.5 rounded bg-cyan-500/20 text-cyan-300 text-[9px]">
+                                      YOU
+                                    </span>
+                                  )}
+                                </div>
+                                <div className="text-[11px] text-slate-400">{adm.email}</div>
+                                <div className="text-[10px] font-mono text-slate-500">{adm.phone}</div>
+                              </div>
+                              <span
+                                className={`px-2 py-0.5 rounded-full text-[10px] font-extrabold ${
+                                  adm.status === 'ACTIVE'
+                                    ? 'bg-emerald-500/15 text-emerald-300 border border-emerald-500/30'
+                                    : 'bg-rose-500/15 text-rose-300 border border-rose-500/30'
+                                }`}
+                              >
+                                {adm.status}
+                              </span>
+                            </div>
 
-                        {isEditing ? (
-                          <div className="space-y-2.5 pt-1 text-xs">
-                            <input
-                              type="text"
-                              value={editPlayerForm.name}
-                              onChange={e => setEditPlayerForm({ ...editPlayerForm, name: e.target.value })}
-                              placeholder="Full Name"
-                              className="w-full px-2.5 py-1.5 rounded-xl bg-[#060916] border border-indigo-500/30 text-white"
-                            />
-                            <div className="grid grid-cols-2 gap-2">
-                              <input
-                                type="email"
-                                value={editPlayerForm.email}
-                                onChange={e => setEditPlayerForm({ ...editPlayerForm, email: e.target.value })}
-                                placeholder="Email"
-                                className="w-full px-2.5 py-1.5 rounded-xl bg-[#060916] border border-indigo-500/30 text-white"
-                              />
-                              <input
-                                type="text"
-                                value={editPlayerForm.phone}
-                                onChange={e => setEditPlayerForm({ ...editPlayerForm, phone: e.target.value })}
-                                placeholder="Phone"
-                                className="w-full px-2.5 py-1.5 rounded-xl bg-[#060916] border border-indigo-500/30 text-white"
-                              />
-                            </div>
-                            <div>
-                              <label className="text-[10px] text-fuchsia-300 font-bold">Login Password</label>
-                              <input
-                                type="text"
-                                value={editPlayerForm.passwordHash}
-                                onChange={e => setEditPlayerForm({ ...editPlayerForm, passwordHash: e.target.value })}
-                                className="w-full px-2.5 py-1.5 rounded-xl bg-[#060916] border border-fuchsia-500/40 font-mono text-fuchsia-200"
-                              />
-                            </div>
-                            <div className="grid grid-cols-2 gap-2">
-                              <div>
-                                <label className="text-[10px] text-slate-400">Balance ($)</label>
+                            {isEditingAdm ? (
+                              <div className="space-y-2.5 pt-1 text-xs">
                                 <input
-                                  type="number"
-                                  step="0.01"
-                                  value={editPlayerForm.balance}
-                                  onChange={e => setEditPlayerForm({ ...editPlayerForm, balance: e.target.value })}
+                                  type="text"
+                                  value={editAdminForm.name}
+                                  onChange={e => setEditAdminForm({ ...editAdminForm, name: e.target.value })}
+                                  placeholder="Admin Name"
                                   className="w-full px-2.5 py-1.5 rounded-xl bg-[#060916] border border-indigo-500/30 text-white"
                                 />
-                              </div>
-                              <div>
-                                <label className="text-[10px] text-slate-400">Escrow ($)</label>
-                                <input
-                                  type="number"
-                                  step="0.01"
-                                  value={editPlayerForm.lockedBalance}
-                                  onChange={e => setEditPlayerForm({ ...editPlayerForm, lockedBalance: e.target.value })}
+                                <div className="grid grid-cols-2 gap-2">
+                                  <input
+                                    type="email"
+                                    value={editAdminForm.email}
+                                    onChange={e => setEditAdminForm({ ...editAdminForm, email: e.target.value })}
+                                    placeholder="Email"
+                                    className="w-full px-2.5 py-1.5 rounded-xl bg-[#060916] border border-indigo-500/30 text-white"
+                                  />
+                                  <input
+                                    type="text"
+                                    value={editAdminForm.phone}
+                                    onChange={e => setEditAdminForm({ ...editAdminForm, phone: e.target.value })}
+                                    placeholder="Phone"
+                                    className="w-full px-2.5 py-1.5 rounded-xl bg-[#060916] border border-indigo-500/30 text-white"
+                                  />
+                                </div>
+                                <div>
+                                  <label className="text-[10px] text-fuchsia-300 font-bold">Admin Password</label>
+                                  <input
+                                    type="text"
+                                    value={editAdminForm.passwordHash}
+                                    onChange={e => setEditAdminForm({ ...editAdminForm, passwordHash: e.target.value })}
+                                    className="w-full px-2.5 py-1.5 rounded-xl bg-[#060916] border border-fuchsia-500/40 font-mono text-fuchsia-200"
+                                  />
+                                </div>
+                                <div>
+                                  <label className="text-[10px] text-amber-300 font-bold">GA Secret Key</label>
+                                  <input
+                                    type="text"
+                                    value={editAdminForm.gaSecret}
+                                    onChange={e => setEditAdminForm({ ...editAdminForm, gaSecret: e.target.value })}
+                                    className="w-full px-2.5 py-1.5 rounded-xl bg-[#060916] border border-amber-500/40 font-mono text-amber-300"
+                                  />
+                                </div>
+                                <select
+                                  value={editAdminForm.status}
+                                  onChange={e => setEditAdminForm({ ...editAdminForm, status: e.target.value })}
                                   className="w-full px-2.5 py-1.5 rounded-xl bg-[#060916] border border-indigo-500/30 text-white"
-                                />
+                                >
+                                  <option value="ACTIVE">ACTIVE</option>
+                                  <option value="SUSPENDED">SUSPENDED</option>
+                                </select>
+                                <div className="flex gap-2 pt-1">
+                                  <button
+                                    type="button"
+                                    onClick={() => setEditingAdminId(null)}
+                                    className="flex-1 py-2 rounded-xl bg-white/5 text-slate-300 font-bold"
+                                  >
+                                    Cancel
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => handleSaveEditedAdmin(adm.id)}
+                                    className="flex-1 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-black"
+                                  >
+                                    Save Admin
+                                  </button>
+                                </div>
                               </div>
-                            </div>
-                            <div>
-                              <label className="text-[10px] text-amber-300 font-bold">Frontiers Token (FRT)</label>
-                              <input
-                                type="number"
-                                step="1"
-                                value={editPlayerForm.frtBalance}
-                                onChange={e => setEditPlayerForm({ ...editPlayerForm, frtBalance: e.target.value })}
-                                className="w-full px-2.5 py-1.5 rounded-xl bg-[#060916] border border-amber-500/40 font-mono text-amber-300"
-                              />
-                            </div>
-                            <select
-                              value={editPlayerForm.status}
-                              onChange={e => setEditPlayerForm({ ...editPlayerForm, status: e.target.value })}
-                              className="w-full px-2.5 py-1.5 rounded-xl bg-[#060916] border border-indigo-500/30 text-white"
-                            >
-                              <option value="ACTIVE">ACTIVE</option>
-                              <option value="SUSPENDED">SUSPENDED</option>
-                            </select>
-                            <div className="flex gap-2 pt-1">
-                              <button
-                                type="button"
-                                onClick={() => setEditingPlayerId(null)}
-                                className="flex-1 py-2 rounded-xl bg-white/5 text-slate-300 font-bold"
-                              >
-                                Cancel
-                              </button>
-                              <button
-                                type="button"
-                                onClick={() => handleSaveEditedPlayer(player.id)}
-                                className="flex-1 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-black"
-                              >
-                                Save Changes
-                              </button>
-                            </div>
+                            ) : (
+                              <>
+                                <div className="grid grid-cols-2 gap-2 p-2.5 rounded-xl bg-[#060916] border border-fuchsia-500/20 text-[11px]">
+                                  <div>
+                                    <span className="text-slate-500 block text-[10px]">Password</span>
+                                    <span className="font-mono font-bold text-fuchsia-300">{adm.passwordHash}</span>
+                                  </div>
+                                  <div>
+                                    <span className="text-slate-500 block text-[10px]">GA Secret</span>
+                                    <span className="font-mono font-bold text-amber-300 truncate block">
+                                      {adm.gaSecret}
+                                    </span>
+                                  </div>
+                                </div>
+
+                                <div className="flex gap-2">
+                                  <button
+                                    type="button"
+                                    onClick={() => startEditAdminAccount(adm)}
+                                    className="flex-1 py-2 rounded-xl bg-fuchsia-600/25 hover:bg-fuchsia-600/40 border border-fuchsia-500/35 text-fuchsia-200 text-xs font-extrabold flex items-center justify-center gap-1.5"
+                                  >
+                                    <Icon name="edit-3" className="w-3.5 h-3.5" /> Edit Admin
+                                  </button>
+                                  {adm.id !== currentUser.id && (
+                                    <button
+                                      type="button"
+                                      onClick={() => handleDeleteAccount(adm)}
+                                      className="px-3 py-2 rounded-xl bg-rose-500/15 hover:bg-rose-500/30 border border-rose-500/35 text-rose-300 text-xs font-extrabold"
+                                    >
+                                      <Icon name="trash-2" className="w-3.5 h-3.5" />
+                                    </button>
+                                  )}
+                                </div>
+                              </>
+                            )}
                           </div>
-                        ) : (
-                          <>
-                            <div className="grid grid-cols-3 gap-2 p-2.5 rounded-xl bg-[#060916] border border-indigo-500/20 text-[11px]">
+                        );
+                      })}
+                    </div>
+                  </div>
+
+                  {/* Player Accounts Section */}
+                  <div className="space-y-3">
+                    <div className="flex items-center justify-between">
+                      <h3 className="text-sm font-black text-cyan-300 flex items-center gap-2">
+                        <Icon name="users" className="w-4 h-4" />
+                        <span>Player Accounts ({playerUsers.length})</span>
+                      </h3>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setNewUserRole('USER');
+                          setShowAddUserModal(true);
+                        }}
+                        className="px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-black"
+                      >
+                        + Add New Player
+                      </button>
+                    </div>
+
+                    <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+                      {playerUsers.map(player => {
+                        const isEditing = editingPlayerId === player.id;
+                        return (
+                          <div
+                            key={player.id}
+                            className="bg-[#0B1124]/95 border border-indigo-500/30 rounded-3xl p-4 space-y-3 shadow-lg"
+                          >
+                            <div className="flex items-start justify-between">
                               <div>
-                                <span className="text-slate-500 block text-[10px]">Balance</span>
-                                <span className="font-bold text-emerald-400">${player.balance.toFixed(2)}</span>
+                                <div className="text-sm font-black text-white">{player.name}</div>
+                                <div className="text-[11px] text-slate-400">{player.email}</div>
+                                <div className="text-[10px] font-mono text-slate-500">{player.phone}</div>
                               </div>
-                              <div>
-                                <span className="text-slate-500 block text-[10px]">FRT Token</span>
-                                <span className="font-mono font-bold text-amber-300">
-                                  {(player.frtBalance || 0).toFixed(0)} FRT
-                                </span>
-                              </div>
-                              <div>
-                                <span className="text-slate-500 block text-[10px]">Pass</span>
-                                <span className="font-mono font-bold text-fuchsia-300">{player.passwordHash}</span>
-                              </div>
+                              <span
+                                className={`px-2 py-0.5 rounded-full text-[10px] font-extrabold ${
+                                  player.status === 'ACTIVE'
+                                    ? 'bg-emerald-500/15 text-emerald-300 border border-emerald-500/30'
+                                    : 'bg-rose-500/15 text-rose-300 border border-rose-500/30'
+                                }`}
+                              >
+                                {player.status}
+                              </span>
                             </div>
 
-                            <button
-                              type="button"
-                              onClick={() => startEditPlayer(player)}
-                              className="w-full py-2 rounded-xl bg-indigo-600/25 hover:bg-indigo-600/40 border border-indigo-500/35 text-indigo-200 text-xs font-extrabold flex items-center justify-center gap-1.5"
-                            >
-                              <Icon name="edit-3" className="w-3.5 h-3.5" /> Edit Profile, Password & FRT
-                            </button>
-                          </>
-                        )}
-                      </div>
-                    );
-                  })}
+                            {isEditing ? (
+                              <div className="space-y-2.5 pt-1 text-xs">
+                                <input
+                                  type="text"
+                                  value={editPlayerForm.name}
+                                  onChange={e => setEditPlayerForm({ ...editPlayerForm, name: e.target.value })}
+                                  placeholder="Full Name"
+                                  className="w-full px-2.5 py-1.5 rounded-xl bg-[#060916] border border-indigo-500/30 text-white"
+                                />
+                                <div className="grid grid-cols-2 gap-2">
+                                  <input
+                                    type="email"
+                                    value={editPlayerForm.email}
+                                    onChange={e => setEditPlayerForm({ ...editPlayerForm, email: e.target.value })}
+                                    placeholder="Email"
+                                    className="w-full px-2.5 py-1.5 rounded-xl bg-[#060916] border border-indigo-500/30 text-white"
+                                  />
+                                  <input
+                                    type="text"
+                                    value={editPlayerForm.phone}
+                                    onChange={e => setEditPlayerForm({ ...editPlayerForm, phone: e.target.value })}
+                                    placeholder="Phone"
+                                    className="w-full px-2.5 py-1.5 rounded-xl bg-[#060916] border border-indigo-500/30 text-white"
+                                  />
+                                </div>
+                                <div>
+                                  <label className="text-[10px] text-fuchsia-300 font-bold">Login Password</label>
+                                  <input
+                                    type="text"
+                                    value={editPlayerForm.passwordHash}
+                                    onChange={e => setEditPlayerForm({ ...editPlayerForm, passwordHash: e.target.value })}
+                                    className="w-full px-2.5 py-1.5 rounded-xl bg-[#060916] border border-fuchsia-500/40 font-mono text-fuchsia-200"
+                                  />
+                                </div>
+                                <div className="grid grid-cols-2 gap-2">
+                                  <div>
+                                    <label className="text-[10px] text-slate-400">Balance ($)</label>
+                                    <input
+                                      type="number"
+                                      step="0.01"
+                                      value={editPlayerForm.balance}
+                                      onChange={e => setEditPlayerForm({ ...editPlayerForm, balance: e.target.value })}
+                                      className="w-full px-2.5 py-1.5 rounded-xl bg-[#060916] border border-indigo-500/30 text-white"
+                                    />
+                                  </div>
+                                  <div>
+                                    <label className="text-[10px] text-slate-400">Escrow ($)</label>
+                                    <input
+                                      type="number"
+                                      step="0.01"
+                                      value={editPlayerForm.lockedBalance}
+                                      onChange={e => setEditPlayerForm({ ...editPlayerForm, lockedBalance: e.target.value })}
+                                      className="w-full px-2.5 py-1.5 rounded-xl bg-[#060916] border border-indigo-500/30 text-white"
+                                    />
+                                  </div>
+                                </div>
+                                <div>
+                                  <label className="text-[10px] text-amber-300 font-bold">Frontiers Token (FRT)</label>
+                                  <input
+                                    type="number"
+                                    step="1"
+                                    value={editPlayerForm.frtBalance}
+                                    onChange={e => setEditPlayerForm({ ...editPlayerForm, frtBalance: e.target.value })}
+                                    className="w-full px-2.5 py-1.5 rounded-xl bg-[#060916] border border-amber-500/40 font-mono text-amber-300"
+                                  />
+                                </div>
+                                <select
+                                  value={editPlayerForm.status}
+                                  onChange={e => setEditPlayerForm({ ...editPlayerForm, status: e.target.value })}
+                                  className="w-full px-2.5 py-1.5 rounded-xl bg-[#060916] border border-indigo-500/30 text-white"
+                                >
+                                  <option value="ACTIVE">ACTIVE</option>
+                                  <option value="SUSPENDED">SUSPENDED</option>
+                                </select>
+                                <div className="flex gap-2 pt-1">
+                                  <button
+                                    type="button"
+                                    onClick={() => setEditingPlayerId(null)}
+                                    className="flex-1 py-2 rounded-xl bg-white/5 text-slate-300 font-bold"
+                                  >
+                                    Cancel
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => handleSaveEditedPlayer(player.id)}
+                                    className="flex-1 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-black"
+                                  >
+                                    Save Changes
+                                  </button>
+                                </div>
+                              </div>
+                            ) : (
+                              <>
+                                <div className="grid grid-cols-3 gap-2 p-2.5 rounded-xl bg-[#060916] border border-indigo-500/20 text-[11px]">
+                                  <div>
+                                    <span className="text-slate-500 block text-[10px]">Balance</span>
+                                    <span className="font-bold text-emerald-400">${player.balance.toFixed(2)}</span>
+                                  </div>
+                                  <div>
+                                    <span className="text-slate-500 block text-[10px]">FRT Token</span>
+                                    <span className="font-mono font-bold text-amber-300">
+                                      {(player.frtBalance || 0).toFixed(0)} FRT
+                                    </span>
+                                  </div>
+                                  <div>
+                                    <span className="text-slate-500 block text-[10px]">Pass</span>
+                                    <span className="font-mono font-bold text-fuchsia-300">{player.passwordHash}</span>
+                                  </div>
+                                </div>
+
+                                <div className="flex gap-2">
+                                  <button
+                                    type="button"
+                                    onClick={() => startEditPlayer(player)}
+                                    className="flex-1 py-2 rounded-xl bg-indigo-600/25 hover:bg-indigo-600/40 border border-indigo-500/35 text-indigo-200 text-xs font-extrabold flex items-center justify-center gap-1.5"
+                                  >
+                                    <Icon name="edit-3" className="w-3.5 h-3.5" /> Edit Player & FRT
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => handleDeleteAccount(player)}
+                                    className="px-3 py-2 rounded-xl bg-rose-500/15 hover:bg-rose-500/30 border border-rose-500/35 text-rose-300 text-xs font-extrabold"
+                                  >
+                                    <Icon name="trash-2" className="w-3.5 h-3.5" />
+                                  </button>
+                                </div>
+                              </>
+                            )}
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </div>
                 </div>
               )}
 
@@ -2480,7 +3208,7 @@
 
                       <div>
                         <label className="text-fuchsia-300 font-bold block mb-1">
-                          Admin Login Password
+                          New Admin Login Password
                         </label>
                         <input
                           type="text"
@@ -2494,7 +3222,7 @@
 
                       <div>
                         <label className="text-emerald-300 font-bold block mb-1">
-                          Enter 6-Digit Google Authenticator Code to Confirm
+                          2. Enter 6-Digit Google Authenticator Code to Confirm
                         </label>
                         <input
                           type="text"
@@ -2512,21 +3240,68 @@
                           className="w-full px-3 py-2.5 rounded-xl bg-[#060916] border border-emerald-500/40 font-mono text-sm tracking-widest text-emerald-300"
                         />
                       </div>
+
+                      <label className="flex items-center gap-2 text-[11px] text-slate-300 pt-1 cursor-pointer">
+                        <input
+                          type="checkbox"
+                          checked={adminCredForm.gaEnabled}
+                          onChange={e =>
+                            setAdminCredForm({ ...adminCredForm, gaEnabled: e.target.checked })
+                          }
+                          className="rounded border-indigo-500/40"
+                        />
+                        Require Google Authenticator 6-digit code on Admin Password Login
+                      </label>
                     </div>
 
                     <button
                       type="submit"
                       className="w-full py-3 rounded-2xl bg-gradient-to-r from-emerald-600 to-cyan-600 hover:brightness-110 text-white text-xs font-black shadow-lg"
                     >
-                      {currentUser.gaLocked
-                        ? 'Verify Code & Update Admin Password'
-                        : 'Bind Google Authenticator & Save Password'}
+                      Verify Google Authenticator & Save Password
                     </button>
                   </form>
 
-                  <div className="bg-[#0B1124]/95 border border-indigo-500/30 rounded-3xl p-5 space-y-3.5">
-                    <h3 className="text-sm font-black text-white">Frontiers (FRT) Token & Bet Limits</h3>
+                  <div className="bg-[#0B1124]/95 border border-indigo-500/30 rounded-3xl p-5 space-y-4">
+                    <h3 className="text-sm font-black text-white">
+                      Edit Game Multipliers, Frontiers (FRT) & Bet Limits
+                    </h3>
                     <div className="space-y-3 text-xs">
+                      {/* Editable Color Payout Multipliers */}
+                      <div className="p-3 rounded-2xl bg-[#060916] border border-indigo-500/25 space-y-2">
+                        <span className="text-[11px] font-bold text-cyan-300 block">
+                          Color Payout Multipliers (Edit Anytime)
+                        </span>
+                        <div className="grid grid-cols-3 gap-2">
+                          {['GREEN', 'VIOLET', 'RED'].map(colKey => (
+                            <div key={colKey}>
+                              <label className="text-[10px] text-slate-400 block mb-1">
+                                {colKey} (x)
+                              </label>
+                              <input
+                                type="number"
+                                step="0.1"
+                                min="1"
+                                value={config.colors[colKey].multiplier}
+                                onChange={e =>
+                                  setConfig(prev => ({
+                                    ...prev,
+                                    colors: {
+                                      ...prev.colors,
+                                      [colKey]: {
+                                        ...prev.colors[colKey],
+                                        multiplier: Math.max(1, parseFloat(e.target.value) || 1)
+                                      }
+                                    }
+                                  }))
+                                }
+                                className="w-full px-2.5 py-1.5 rounded-xl bg-[#0B1124] border border-indigo-500/30 font-mono text-white"
+                              />
+                            </div>
+                          ))}
+                        </div>
+                      </div>
+
                       <div>
                         <label className="text-amber-300 font-bold block mb-1">
                           Frontiers Reward Rate (FRT Tokens per $1 Bet)
@@ -2544,7 +3319,7 @@
                           className="w-full px-3 py-2 rounded-xl bg-[#060916] border border-amber-500/40 font-mono text-amber-300"
                         />
                       </div>
-                      <div className="grid grid-cols-2 gap-2.5">
+                      <div className="grid grid-cols-3 gap-2.5">
                         <div>
                           <label className="text-slate-400 block mb-1">Min Bet ($)</label>
                           <input
@@ -2563,6 +3338,22 @@
                             value={config.maxBet}
                             onChange={e =>
                               setConfig(prev => ({ ...prev, maxBet: Math.max(10, Number(e.target.value) || 10) }))
+                            }
+                            className="w-full px-3 py-2 rounded-xl bg-[#060916] border border-indigo-500/30 text-white"
+                          />
+                        </div>
+                        <div>
+                          <label className="text-slate-400 block mb-1">Lock Buffer (s)</label>
+                          <input
+                            type="number"
+                            min="1"
+                            max="25"
+                            value={config.bettingLockBuffer}
+                            onChange={e =>
+                              setConfig(prev => ({
+                                ...prev,
+                                bettingLockBuffer: Math.max(1, Number(e.target.value) || 5)
+                              }))
                             }
                             className="w-full px-3 py-2 rounded-xl bg-[#060916] border border-indigo-500/30 text-white"
                           />
