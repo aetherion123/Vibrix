@@ -1,0 +1,3290 @@
+<!DOCTYPE html>
+<html lang="en" class="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>VIBRIX - Color & Number Prediction Gaming & Admin Platform</title>
+  <!-- Google Fonts: Inter & JetBrains Mono -->
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&family=JetBrains+Mono:wght@500;700;800&display=swap" rel="stylesheet" />
+  <!-- Tailwind CSS -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script>
+    tailwind.config = {
+      darkMode: 'class',
+      theme: {
+        extend: {
+          fontFamily: {
+            sans: ['Inter', 'sans-serif'],
+            mono: ['JetBrains Mono', 'monospace']
+          }
+        }
+      }
+    };
+  </script>
+  <!-- React 18 & ReactDOM + Babel Standalone for Single-File Execution -->
+  <script crossorigin src="https://unpkg.com/react@18/umd/react.production.min.js"></script>
+  <script crossorigin src="https://unpkg.com/react-dom@18/umd/react-dom.production.min.js"></script>
+  <script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+  <!-- Lucide Icons -->
+  <script src="https://unpkg.com/lucide@latest"></script>
+</head>
+<body class="bg-[#050814] text-slate-100 font-sans antialiased selection:bg-cyan-500/30 selection:text-cyan-200">
+  <div id="root"></div>
+
+  <script type="text/babel">
+    const { useState, useEffect, useMemo, useRef } = React;
+
+    // Lightweight Lucide Icon wrapper for single-file HTML
+    const Icon = ({ name, className = "w-4 h-4" }) => {
+      const ref = useRef(null);
+      useEffect(() => {
+        if (ref.current && window.lucide) {
+          ref.current.innerHTML = `<i data-lucide="${name}" class="${className}"></i>`;
+          window.lucide.createIcons({ root: ref.current });
+        }
+      }, [name, className]);
+      return <span ref={ref} className="inline-flex items-center justify-center shrink-0" />;
+    };
+
+    // Initial Seeded Accounts
+    const INITIAL_USERS = [
+      {
+        id: 'USR-90421',
+        name: 'Alex Mercer',
+        email: 'player@vibrix.io',
+        phone: '+91 9876543210',
+        passwordHash: '123456',
+        role: 'USER',
+        balance: 1250.00,
+        lockedBalance: 0.00,
+        frtBalance: 450,
+        status: 'ACTIVE',
+        createdAt: '2026-11-18 09:15'
+      },
+      {
+        id: 'ADM-00001',
+        name: 'System Compliance Lead',
+        email: 'admin@vibrix.io',
+        phone: '+91 9000000001',
+        passwordHash: 'admin123',
+        admin2faPin: '2026',
+        gaSecret: 'JBSWY3DPEHPK3PXP',
+        gaEnabled: true,
+        role: 'ADMIN',
+        balance: 0.00,
+        lockedBalance: 0.00,
+        frtBalance: 0,
+        status: 'ACTIVE',
+        createdAt: '2026-10-01 00:00'
+      }
+    ];
+
+    const INITIAL_VAULTS = {
+      SHARED_BEP20: {
+        label: 'USDT / USDC (BEP20 Unified Vault)',
+        network: 'BNB Smart Chain (BEP20)',
+        address: '0x94F2c881B7E4a62D9031C5840E1a9B44702C8F1A',
+        customQrDataUrl: '',
+        updatedAt: '2026-12-12 08:00',
+        updatedBy: 'ADM-00001'
+      }
+    };
+
+    const INITIAL_DEPOSITS = [
+      {
+        id: 'DEP-77102',
+        userId: 'USR-90421',
+        userName: 'Alex Mercer',
+        currency: 'USDT',
+        network: 'BEP20',
+        amount: 500.00,
+        txid: '0x88f4c19a7e2d53190b77c14f3a9d8102b5e67c9012a4f8d2c31e09876543abcd',
+        status: 'APPROVED',
+        createdAt: '2026-12-12 10:12',
+        reviewedBy: 'ADM-00001'
+      },
+      {
+        id: 'DEP-77109',
+        userId: 'USR-90421',
+        userName: 'Alex Mercer',
+        currency: 'USDC',
+        network: 'BEP20',
+        amount: 320.00,
+        txid: '0x31b9e04f2a8812d9c44e7012b9a5f6308d1e42a7c90b1534f67890123456ef01',
+        status: 'PENDING',
+        createdAt: '2026-12-12 14:40',
+        reviewedBy: null
+      }
+    ];
+
+    const INITIAL_WITHDRAWALS = [
+      {
+        id: 'WDR-55201',
+        userId: 'USR-90421',
+        userName: 'Alex Mercer',
+        currency: 'USDT',
+        network: 'BEP20',
+        amount: 150.00,
+        fee: 2.00,
+        netAmount: 148.00,
+        destinationAddress: '0x71C94E02B1a8832D4901F7b629c5E11034A9D822',
+        status: 'PENDING',
+        txHash: '',
+        createdAt: '2026-12-12 15:05'
+      }
+    ];
+
+    const NUMBER_META = {
+      0: { color: 'VIOLET', secondary: 'RED', label: '0' },
+      1: { color: 'GREEN', secondary: null, label: '1' },
+      2: { color: 'RED', secondary: null, label: '2' },
+      3: { color: 'GREEN', secondary: null, label: '3' },
+      4: { color: 'RED', secondary: null, label: '4' },
+      5: { color: 'VIOLET', secondary: 'GREEN', label: '5' },
+      6: { color: 'RED', secondary: null, label: '6' },
+      7: { color: 'GREEN', secondary: null, label: '7' },
+      8: { color: 'RED', secondary: null, label: '8' },
+      9: { color: 'GREEN', secondary: null, label: '9' }
+    };
+
+    const GAME_TIERS = [
+      { id: '30S', label: 'WinGo 30s', short: '30S', duration: 30 },
+      { id: '1M', label: 'WinGo 1m', short: '1M', duration: 60 },
+      { id: '3M', label: 'WinGo 3m', short: '3M', duration: 180 },
+      { id: '5M', label: 'WinGo 5m', short: '5M', duration: 300 }
+    ];
+
+    // RFC 6238 TOTP (Google Authenticator) Helper using Web Crypto HMAC-SHA1
+    const base32ToBytes = (base32) => {
+      const alphabet = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567';
+      const cleaned = (base32 || '').toUpperCase().replace(/[^A-Z2-7]/g, '');
+      let bits = 0;
+      let value = 0;
+      const output = [];
+      for (let i = 0; i < cleaned.length; i++) {
+        const idx = alphabet.indexOf(cleaned[i]);
+        if (idx === -1) continue;
+        value = (value << 5) | idx;
+        bits += 5;
+        if (bits >= 8) {
+          output.push((value >>> (bits - 8)) & 255);
+          bits -= 8;
+        }
+      }
+      return new Uint8Array(output);
+    };
+
+    const computeTotpCode = async (secret, windowOffset = 0) => {
+      try {
+        const keyBytes = base32ToBytes(secret);
+        if (!keyBytes.length) return '000000';
+        const counter = Math.floor(Date.now() / 1000 / 30) + windowOffset;
+        const counterBuf = new ArrayBuffer(8);
+        const view = new DataView(counterBuf);
+        view.setUint32(0, Math.floor(counter / 0x100000000), false);
+        view.setUint32(4, counter >>> 0, false);
+        const cryptoKey = await window.crypto.subtle.importKey(
+          'raw',
+          keyBytes,
+          { name: 'HMAC', hash: 'SHA-1' },
+          false,
+          ['sign']
+        );
+        const sig = new Uint8Array(await window.crypto.subtle.sign('HMAC', cryptoKey, counterBuf));
+        const offset = sig[sig.length - 1] & 0x0f;
+        const binary =
+          ((sig[offset] & 0x7f) << 24) |
+          ((sig[offset + 1] & 0xff) << 16) |
+          ((sig[offset + 2] & 0xff) << 8) |
+          (sig[offset + 3] & 0xff);
+        return String(binary % 1000000).padStart(6, '0');
+      } catch {
+        return '000000';
+      }
+    };
+
+    const verifyTotpToken = async (secret, inputCode) => {
+      const cleanCode = (inputCode || '').trim();
+      if (!/^\d{6}$/.test(cleanCode)) return false;
+      for (const offset of [-1, 0, 1]) {
+        const expected = await computeTotpCode(secret, offset);
+        if (expected === cleanCode) return true;
+      }
+      return false;
+    };
+
+    const generateRandomBase32Secret = () => {
+      const alphabet = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567';
+      const arr = new Uint8Array(16);
+      window.crypto.getRandomValues(arr);
+      return Array.from(arr, b => alphabet[b % 32]).join('');
+    };
+
+    // Fallback-safe copy helper for HTML environments
+    const copyToClipboard = (text) => {
+      try {
+        if (navigator.clipboard && window.isSecureContext) {
+          navigator.clipboard.writeText(text);
+        } else {
+          const textArea = document.createElement('textarea');
+          textArea.value = text;
+          textArea.style.position = 'fixed';
+          textArea.style.left = '-9999px';
+          document.body.appendChild(textArea);
+          textArea.focus();
+          textArea.select();
+          document.execCommand('copy');
+          document.body.removeChild(textArea);
+        }
+      } catch (e) {
+        console.error('Copy failed', e);
+      }
+    };
+
+    function App() {
+      // Authentication & Session State
+      const [users, setUsers] = useState(INITIAL_USERS);
+      const [currentUserId, setCurrentUserId] = useState(null);
+      const currentUser = useMemo(
+        () => users.find(u => u.id === currentUserId) || null,
+        [users, currentUserId]
+      );
+
+      // Auth UI State
+      const [authMode, setAuthMode] = useState('LOGIN'); // LOGIN | RESET
+      const [loginMethod, setLoginMethod] = useState('EMAIL'); // EMAIL | PHONE
+      const [identifier, setIdentifier] = useState('player@vibrix.io');
+      const [password, setPassword] = useState('123456');
+      const [showPassword, setShowPassword] = useState(false);
+
+      // Navigation State
+      const [userTab, setUserTab] = useState('GAME'); // GAME | WALLET | HISTORY
+      const [adminTab, setAdminTab] = useState('LIVE'); // LIVE | PLAYERS | DEPOSITS | WITHDRAWALS | FINANCE | VAULTS | CONFIG | COMPLIANCE
+      const [showAdminMoreSheet, setShowAdminMoreSheet] = useState(false);
+
+      // Toast Notification
+      const [toast, setToast] = useState(null);
+      const notify = (type, message) => {
+        setToast({ id: Date.now(), type, message });
+      };
+      useEffect(() => {
+        if (!toast) return;
+        const t = setTimeout(() => setToast(null), 4000);
+        return () => clearTimeout(t);
+      }, [toast]);
+
+      // Admin Player Editing & Admin Security State
+      const [editingPlayerId, setEditingPlayerId] = useState(null);
+      const [editPlayerForm, setEditPlayerForm] = useState({
+        name: '',
+        email: '',
+        phone: '',
+        passwordHash: '',
+        balance: '0',
+        lockedBalance: '0',
+        frtBalance: '0',
+        status: 'ACTIVE'
+      });
+      const [adminCredForm, setAdminCredForm] = useState({
+        name: 'System Compliance Lead',
+        email: 'admin@vibrix.io',
+        phone: '+91 9000000001',
+        passwordHash: 'admin123',
+        admin2faPin: '2026',
+        gaSecret: 'JBSWY3DPEHPK3PXP',
+        gaEnabled: true,
+        gaVerifyInput: ''
+      });
+      const [liveTotpPreview, setLiveTotpPreview] = useState('------');
+      const [totpSecondsLeft, setTotpSecondsLeft] = useState(30);
+      const [pendingAdminLoginUser, setPendingAdminLoginUser] = useState(null);
+      const [loginGaCode, setLoginGaCode] = useState('');
+      const [copiedGaSecret, setCopiedGaSecret] = useState(false);
+
+      // Ledger & Custody States
+      const [vaults, setVaults] = useState(INITIAL_VAULTS);
+      const [deposits, setDeposits] = useState(INITIAL_DEPOSITS);
+      const [withdrawals, setWithdrawals] = useState(INITIAL_WITHDRAWALS);
+      const [auditLogs, setAuditLogs] = useState([
+        {
+          id: 'AUD-1001',
+          actor: 'ADM-00001',
+          action: 'SYSTEM_INIT',
+          detail: 'VIBRIX multi-tier game engine & unified BEP20 custody initialized',
+          time: '08:00:00'
+        }
+      ]);
+
+      // Confirmation Dialog State
+      const [confirmAction, setConfirmAction] = useState(null);
+      const [txHashInput, setTxHashInput] = useState('');
+
+      // Vault Editing State
+      const [newVaultAddress, setNewVaultAddress] = useState(INITIAL_VAULTS.SHARED_BEP20.address);
+      const [vault2faInput, setVault2faInput] = useState('');
+      const [pendingVaultConfirm, setPendingVaultConfirm] = useState(false);
+
+      // User Deposit & Withdrawal Form States
+      const [depositCurrency, setDepositCurrency] = useState('USDT');
+      const [depositAmount, setDepositAmount] = useState('100');
+      const [depositTxid, setDepositTxid] = useState('');
+      const [copiedAddr, setCopiedAddr] = useState(false);
+
+      const [withdrawCurrency, setWithdrawCurrency] = useState('USDT');
+      const [withdrawAmount, setWithdrawAmount] = useState('50');
+      const [withdrawAddress, setWithdrawAddress] = useState('');
+
+      // Game Engine Configuration State
+      const [config, setConfig] = useState({
+        roundDuration: 30,
+        bettingLockBuffer: 5,
+        minBet: 1,
+        maxBet: 5000,
+        maxExposureLimit: 25000,
+        frtPerDollar: 10,
+        isPaused: false,
+        colors: {
+          GREEN: { name: 'Green', multiplier: 2.0 },
+          VIOLET: { name: 'Violet', multiplier: 4.5 },
+          RED: { name: 'Red', multiplier: 2.0 }
+        }
+      });
+
+      // Auto-Bet Simulator Toggle (for testing live admin calculations)
+      const [autoSimBets, setAutoSimBets] = useState(true);
+
+      // Multi-Tier Game State (30S, 1M, 3M, 5M)
+      const [selectedTier, setSelectedTier] = useState('30S');
+      const [tierStates, setTierStates] = useState({
+        '30S': {
+          roundNumber: 20261212084,
+          timeLeft: 24,
+          pools: { GREEN: 0, VIOLET: 0, RED: 0 },
+          numberPools: { 0: 0, 1: 0, 2: 0, 3: 0, 4: 0, 5: 0, 6: 0, 7: 0, 8: 0, 9: 0 },
+          adminOverrideColor: null,
+          adminOverrideNumber: null
+        },
+        '1M': {
+          roundNumber: 20261212042,
+          timeLeft: 48,
+          pools: { GREEN: 0, VIOLET: 0, RED: 0 },
+          numberPools: { 0: 0, 1: 0, 2: 0, 3: 0, 4: 0, 5: 0, 6: 0, 7: 0, 8: 0, 9: 0 },
+          adminOverrideColor: null,
+          adminOverrideNumber: null
+        },
+        '3M': {
+          roundNumber: 20261212019,
+          timeLeft: 142,
+          pools: { GREEN: 0, VIOLET: 0, RED: 0 },
+          numberPools: { 0: 0, 1: 0, 2: 0, 3: 0, 4: 0, 5: 0, 6: 0, 7: 0, 8: 0, 9: 0 },
+          adminOverrideColor: null,
+          adminOverrideNumber: null
+        },
+        '5M': {
+          roundNumber: 20261212011,
+          timeLeft: 265,
+          pools: { GREEN: 0, VIOLET: 0, RED: 0 },
+          numberPools: { 0: 0, 1: 0, 2: 0, 3: 0, 4: 0, 5: 0, 6: 0, 7: 0, 8: 0, 9: 0 },
+          adminOverrideColor: null,
+          adminOverrideNumber: null
+        }
+      });
+
+      // Player Selection State
+      const [betType, setBetType] = useState('COLOR'); // COLOR | NUMBER
+      const [selectedColor, setSelectedColor] = useState('GREEN');
+      const [selectedNumber, setSelectedNumber] = useState(7);
+      const [betAmount, setBetAmount] = useState('10');
+
+      // Round History & User Predictions
+      const [roundHistory, setRoundHistory] = useState([
+        { roundId: '30S-20261212083', tier: '30S', number: 7, color: 'GREEN', time: '15:10:00' },
+        { roundId: '30S-20261212082', tier: '30S', number: 2, color: 'RED', time: '15:09:30' },
+        { roundId: '30S-20261212081', tier: '30S', number: 5, color: 'VIOLET', time: '15:09:00' },
+        { roundId: '30S-20261212080', tier: '30S', number: 1, color: 'GREEN', time: '15:08:30' }
+      ]);
+
+      const [userPredictions, setUserPredictions] = useState([
+        {
+          id: 'PRD-8801',
+          roundId: '30S-20261212083',
+          userId: 'USR-90421',
+          betType: 'COLOR',
+          color: 'GREEN',
+          number: null,
+          amount: 25.00,
+          frtEarned: 250,
+          multiplier: 2.0,
+          resultColor: 'GREEN',
+          resultNumber: 7,
+          payout: 50.00,
+          status: 'WON',
+          createdAt: '15:09:42'
+        }
+      ]);
+
+      // Sync adminCredForm when currentUser is an ADMIN
+      useEffect(() => {
+        if (currentUser && currentUser.role === 'ADMIN') {
+          setAdminCredForm({
+            name: currentUser.name,
+            email: currentUser.email,
+            phone: currentUser.phone,
+            passwordHash: currentUser.passwordHash,
+            admin2faPin: currentUser.admin2faPin || '2026',
+            gaSecret: currentUser.gaSecret || 'JBSWY3DPEHPK3PXP',
+            gaEnabled: currentUser.gaEnabled ?? true,
+            gaVerifyInput: ''
+          });
+        }
+      }, [currentUser]);
+
+      // Live 30s Google Authenticator TOTP ticker
+      useEffect(() => {
+        const updateTotp = async () => {
+          const secLeft = 30 - (Math.floor(Date.now() / 1000) % 30);
+          setTotpSecondsLeft(secLeft);
+          const code = await computeTotpCode(adminCredForm.gaSecret, 0);
+          setLiveTotpPreview(code);
+        };
+        updateTotp();
+        const interval = setInterval(updateTotp, 1000);
+        return () => clearInterval(interval);
+      }, [adminCredForm.gaSecret]);
+
+      // Multi-tier countdown engine
+      useEffect(() => {
+        if (config.isPaused) return;
+        const timer = setInterval(() => {
+          setTierStates(prev => {
+            const next = { ...prev };
+            GAME_TIERS.forEach(tier => {
+              const st = next[tier.id];
+              if (st.timeLeft > 1) {
+                next[tier.id] = { ...st, timeLeft: st.timeLeft - 1 };
+              } else {
+                const roundId = `${tier.id}-${st.roundNumber}`;
+                let winningNum;
+                if (st.adminOverrideNumber !== null && st.adminOverrideNumber !== undefined) {
+                  winningNum = st.adminOverrideNumber;
+                } else if (st.adminOverrideColor) {
+                  const candidates = Object.entries(NUMBER_META)
+                    .filter(([, meta]) => meta.color === st.adminOverrideColor)
+                    .map(([n]) => Number(n));
+                  winningNum = candidates[Math.floor(Math.random() * candidates.length)];
+                } else {
+                  winningNum = Math.floor(Math.random() * 10);
+                }
+                const winningColor = NUMBER_META[winningNum].color;
+                const nowStr = new Date().toLocaleTimeString();
+
+                setRoundHistory(h => [
+                  { roundId, tier: tier.id, number: winningNum, color: winningColor, time: nowStr },
+                  ...h.slice(0, 29)
+                ]);
+
+                setUserPredictions(preds =>
+                  preds.map(p => {
+                    if (p.roundId !== roundId || p.status !== 'PENDING') return p;
+                    const meta = NUMBER_META[winningNum];
+                    let won = false;
+                    let effectiveMult = p.multiplier;
+
+                    if (p.betType === 'NUMBER') {
+                      won = p.number === winningNum;
+                    } else {
+                      if (p.color === meta.color) {
+                        won = true;
+                      } else if (meta.secondary && p.color === meta.secondary) {
+                        won = true;
+                        effectiveMult = 1.5;
+                      }
+                    }
+
+                    const winPayout = won ? Number((p.amount * effectiveMult).toFixed(2)) : 0;
+                    if (won) {
+                      setUsers(uList =>
+                        uList.map(u =>
+                          u.id === p.userId
+                            ? { ...u, balance: Number((u.balance + winPayout).toFixed(2)) }
+                            : u
+                        )
+                      );
+                    }
+                    return {
+                      ...p,
+                      resultColor: winningColor,
+                      resultNumber: winningNum,
+                      payout: winPayout,
+                      status: won ? 'WON' : 'LOST'
+                    };
+                  })
+                );
+
+                next[tier.id] = {
+                  roundNumber: st.roundNumber + 1,
+                  timeLeft: tier.duration,
+                  pools: { GREEN: 0, VIOLET: 0, RED: 0 },
+                  numberPools: { 0: 0, 1: 0, 2: 0, 3: 0, 4: 0, 5: 0, 6: 0, 7: 0, 8: 0, 9: 0 },
+                  adminOverrideColor: null,
+                  adminOverrideNumber: null
+                };
+              }
+            });
+            return next;
+          });
+        }, 1000);
+        return () => clearInterval(timer);
+      }, [config.isPaused]);
+
+      // Helper to inject simulated player bets for live calculation verification
+      const injectSimulatedBets = (count = 1) => {
+        const tierIds = ['30S', '1M', '3M', '5M'];
+        const colors = ['GREEN', 'VIOLET', 'RED'];
+        const amounts = [5, 10, 15, 20, 25, 50, 100];
+
+        setTierStates(prev => {
+          const next = { ...prev };
+          for (let i = 0; i < count; i++) {
+            const tId = tierIds[Math.floor(Math.random() * tierIds.length)];
+            const st = next[tId];
+            if (!st || st.timeLeft <= config.bettingLockBuffer) continue;
+
+            const amt = amounts[Math.floor(Math.random() * amounts.length)];
+            const isNumberBet = Math.random() > 0.45;
+
+            if (isNumberBet) {
+              const num = Math.floor(Math.random() * 10);
+              next[tId] = {
+                ...st,
+                numberPools: {
+                  ...st.numberPools,
+                  [num]: Number(((st.numberPools[num] || 0) + amt).toFixed(2))
+                }
+              };
+            } else {
+              const col = colors[Math.floor(Math.random() * colors.length)];
+              next[tId] = {
+                ...st,
+                pools: {
+                  ...st.pools,
+                  [col]: Number(((st.pools[col] || 0) + amt).toFixed(2))
+                }
+              };
+            }
+          }
+          return next;
+        });
+      };
+
+      // Auto-Bet Simulation Loop
+      useEffect(() => {
+        if (config.isPaused || !autoSimBets) return;
+        const simInterval = setInterval(() => {
+          injectSimulatedBets(2);
+        }, 2000);
+        return () => clearInterval(simInterval);
+      }, [config.isPaused, autoSimBets, config.bettingLockBuffer]);
+
+      // Player Edit Handlers
+      const startEditPlayer = (player) => {
+        setEditingPlayerId(player.id);
+        setEditPlayerForm({
+          name: player.name,
+          email: player.email,
+          phone: player.phone,
+          passwordHash: player.passwordHash,
+          balance: String(player.balance),
+          lockedBalance: String(player.lockedBalance),
+          frtBalance: String(player.frtBalance ?? 0),
+          status: player.status
+        });
+      };
+
+      const handleSaveEditedPlayer = (playerId) => {
+        const parsedBalance = parseFloat(editPlayerForm.balance);
+        const parsedLocked = parseFloat(editPlayerForm.lockedBalance);
+        const parsedFrt = parseFloat(editPlayerForm.frtBalance);
+        if (
+          !editPlayerForm.name.trim() ||
+          editPlayerForm.passwordHash.trim().length < 4 ||
+          isNaN(parsedBalance) ||
+          parsedBalance < 0 ||
+          isNaN(parsedLocked) ||
+          parsedLocked < 0 ||
+          isNaN(parsedFrt) ||
+          parsedFrt < 0
+        ) {
+          notify('error', 'Enter valid player details, password (min 4 chars), and non-negative balances.');
+          return;
+        }
+
+        setUsers(prev =>
+          prev.map(u =>
+            u.id === playerId
+              ? {
+                  ...u,
+                  name: editPlayerForm.name.trim(),
+                  email: editPlayerForm.email.trim(),
+                  phone: editPlayerForm.phone.trim(),
+                  passwordHash: editPlayerForm.passwordHash.trim(),
+                  balance: Number(parsedBalance.toFixed(2)),
+                  lockedBalance: Number(parsedLocked.toFixed(2)),
+                  frtBalance: Number(parsedFrt.toFixed(2)),
+                  status: editPlayerForm.status
+                }
+              : u
+          )
+        );
+
+        setAuditLogs(prev => [
+          {
+            id: `AUD-${Date.now().toString().slice(-4)}`,
+            actor: currentUser.id,
+            action: 'PLAYER_PROFILE_EDITED',
+            detail: `Updated ${playerId} (${editPlayerForm.name}): Balance=$${parsedBalance.toFixed(2)}, FRT=${parsedFrt.toFixed(2)}, Status=${editPlayerForm.status}`,
+            time: new Date().toLocaleTimeString()
+          },
+          ...prev
+        ]);
+
+        setEditingPlayerId(null);
+        notify('success', `Player ${playerId} profile, password & FRT balance updated.`);
+      };
+
+      const handleUpdateAdminSecurity = async (e) => {
+        e.preventDefault();
+        if (
+          !adminCredForm.name.trim() ||
+          adminCredForm.passwordHash.trim().length < 4
+        ) {
+          notify('error', 'Admin password must be at least 4 characters.');
+          return;
+        }
+
+        const isTotpValid = await verifyTotpToken(
+          adminCredForm.gaSecret,
+          adminCredForm.gaVerifyInput
+        );
+        if (!isTotpValid) {
+          notify(
+            'error',
+            'Invalid 6-digit Google Authenticator code. Enter the current 6-digit code from your Authenticator app to save password & 2FA.'
+          );
+          return;
+        }
+
+        setUsers(prev =>
+          prev.map(u =>
+            u.id === currentUser.id
+              ? {
+                  ...u,
+                  name: adminCredForm.name.trim(),
+                  email: adminCredForm.email.trim(),
+                  phone: adminCredForm.phone.trim(),
+                  passwordHash: adminCredForm.passwordHash.trim(),
+                  gaSecret: adminCredForm.gaSecret.trim(),
+                  gaEnabled: adminCredForm.gaEnabled
+                }
+              : u
+          )
+        );
+        setAdminCredForm(prev => ({ ...prev, gaVerifyInput: '' }));
+        setAuditLogs(prev => [
+          {
+            id: `AUD-${Date.now().toString().slice(-4)}`,
+            actor: currentUser.id,
+            action: 'ADMIN_GA_PASSWORD_UPDATED',
+            detail: 'Admin password & Google Authenticator 2FA verified and updated',
+            time: new Date().toLocaleTimeString()
+          },
+          ...prev
+        ]);
+        notify('success', 'Admin password & Google Authenticator 2FA verified and updated!');
+      };
+
+      // Auth Handlers
+      const handleAuthSubmit = (e) => {
+        e.preventDefault();
+        if (authMode === 'LOGIN') {
+          const cleanId = identifier.trim().toLowerCase();
+          const matched = users.find(
+            u =>
+              (loginMethod === 'EMAIL' && u.email.toLowerCase() === cleanId) ||
+              (loginMethod === 'PHONE' && u.phone.replace(/\s+/g, '') === cleanId.replace(/\s+/g, ''))
+          );
+          if (!matched || matched.passwordHash !== password) {
+            notify('error', 'Invalid credentials. Check your email/phone and password.');
+            return;
+          }
+          if (matched.status !== 'ACTIVE') {
+            notify('error', 'This account has been suspended by an administrator.');
+            return;
+          }
+          if (matched.role === 'ADMIN' && matched.gaEnabled) {
+            setPendingAdminLoginUser(matched);
+            setLoginGaCode('');
+            notify('success', 'Enter your 6-digit Google Authenticator code to complete Admin login.');
+            return;
+          }
+          setCurrentUserId(matched.id);
+          notify('success', `Welcome back, ${matched.name}!`);
+        } else {
+          notify('success', 'Password recovery link sent if the account exists.');
+          setAuthMode('LOGIN');
+        }
+      };
+
+      const handleVerifyAdminLoginGa = async (e) => {
+        e.preventDefault();
+        if (!pendingAdminLoginUser) return;
+        const valid = await verifyTotpToken(pendingAdminLoginUser.gaSecret, loginGaCode);
+        if (!valid) {
+          notify('error', 'Invalid 6-digit Google Authenticator code.');
+          return;
+        }
+        setCurrentUserId(pendingAdminLoginUser.id);
+        setPendingAdminLoginUser(null);
+        setLoginGaCode('');
+        notify('success', `Google Authenticator verified! Welcome, ${pendingAdminLoginUser.name}.`);
+      };
+
+      const quickLogin = (role) => {
+        const target = users.find(u => u.role === role);
+        if (target) {
+          setCurrentUserId(target.id);
+          notify('success', `Signed in as ${target.name} (${role})`);
+        }
+      };
+
+      // Active Tier Derived Values
+      const activeTierState = tierStates[selectedTier] || tierStates['30S'];
+      const activeRoundId = `${selectedTier}-${activeTierState.roundNumber}`;
+      const isBettingLocked = config.isPaused || activeTierState.timeLeft <= config.bettingLockBuffer;
+
+      const handlePlacePrediction = () => {
+        if (!currentUser) return;
+        if (isBettingLocked) {
+          notify('error', 'Betting is locked for the final seconds of this round.');
+          return;
+        }
+        const amt = parseFloat(betAmount);
+        if (isNaN(amt) || amt < config.minBet || amt > config.maxBet) {
+          notify('error', `Bet must be between $${config.minBet} and $${config.maxBet}.`);
+          return;
+        }
+        if (amt > currentUser.balance) {
+          notify('error', 'Insufficient available balance.');
+          return;
+        }
+
+        const effectiveColor =
+          betType === 'NUMBER' ? NUMBER_META[selectedNumber].color : selectedColor;
+        const activeMultiplier =
+          betType === 'NUMBER' ? 9.0 : config.colors[selectedColor].multiplier;
+        const selectionLabel =
+          betType === 'NUMBER' ? `Number ${selectedNumber}` : selectedColor;
+
+        const currentPool = activeTierState.pools[effectiveColor] || 0;
+        const projectedLiability = (currentPool + amt) * activeMultiplier;
+        if (projectedLiability > config.maxExposureLimit) {
+          notify('error', 'Platform exposure cap reached for this color in the current round.');
+          return;
+        }
+
+        const earnedFrt = Number((amt * (config.frtPerDollar || 10)).toFixed(2));
+
+        setUsers(prev =>
+          prev.map(u =>
+            u.id === currentUser.id
+              ? {
+                  ...u,
+                  balance: Number((u.balance - amt).toFixed(2)),
+                  frtBalance: Number(((u.frtBalance || 0) + earnedFrt).toFixed(2))
+                }
+              : u
+          )
+        );
+
+        setTierStates(prev => {
+          const st = prev[selectedTier];
+          return {
+            ...prev,
+            [selectedTier]: {
+              ...st,
+              pools:
+                betType === 'COLOR'
+                  ? {
+                      ...st.pools,
+                      [selectedColor]: Number(((st.pools[selectedColor] || 0) + amt).toFixed(2))
+                    }
+                  : st.pools,
+              numberPools:
+                betType === 'NUMBER'
+                  ? {
+                      ...st.numberPools,
+                      [selectedNumber]: Number(((st.numberPools[selectedNumber] || 0) + amt).toFixed(2))
+                    }
+                  : st.numberPools
+            }
+          };
+        });
+
+        const nowTimeStr = new Date().toLocaleTimeString();
+        setUserPredictions(prev => [
+          {
+            id: `PRD-${Date.now().toString().slice(-4)}`,
+            roundId: activeRoundId,
+            userId: currentUser.id,
+            betType,
+            color: effectiveColor,
+            number: betType === 'NUMBER' ? selectedNumber : null,
+            amount: amt,
+            frtEarned: earnedFrt,
+            multiplier: activeMultiplier,
+            resultColor: null,
+            resultNumber: null,
+            payout: 0,
+            status: 'PENDING',
+            createdAt: nowTimeStr
+          },
+          ...prev
+        ]);
+
+        notify('success', `Prediction placed: $${amt.toFixed(2)} on ${selectionLabel}`);
+      };
+
+      // User Deposit Submission
+      const handleUserDepositSubmit = (e) => {
+        e.preventDefault();
+        const amt = parseFloat(depositAmount);
+        if (isNaN(amt) || amt <= 0) {
+          notify('error', 'Enter a valid deposit amount.');
+          return;
+        }
+        if (depositTxid.trim().length < 10) {
+          notify('error', 'Enter the valid BEP20 Transaction Hash (TXID).');
+          return;
+        }
+        const newDep = {
+          id: `DEP-${Math.floor(10000 + Math.random() * 90000)}`,
+          userId: currentUser.id,
+          userName: currentUser.name,
+          currency: depositCurrency,
+          network: 'BEP20',
+          amount: Number(amt.toFixed(2)),
+          txid: depositTxid.trim(),
+          status: 'PENDING',
+          createdAt: new Date().toLocaleString(),
+          reviewedBy: null
+        };
+        setDeposits(prev => [newDep, ...prev]);
+        setDepositTxid('');
+        notify('success', `Deposit request ${newDep.id} submitted for admin verification.`);
+      };
+
+      // User Withdrawal Submission
+      const handleUserWithdrawSubmit = (e) => {
+        e.preventDefault();
+        const isFrt = withdrawCurrency === 'FRT';
+        const amt = parseFloat(withdrawAmount);
+
+        if (isFrt) {
+          if (isNaN(amt) || amt < 1000) {
+            notify('error', 'Minimum Frontiers (FRT) token withdrawal is 1,000 FRT.');
+            return;
+          }
+          if (amt > (currentUser.frtBalance || 0)) {
+            notify('error', 'Insufficient FRT token balance.');
+            return;
+          }
+        } else {
+          if (isNaN(amt) || amt < 10) {
+            notify('error', 'Minimum withdrawal is $10.00.');
+            return;
+          }
+          if (amt > currentUser.balance) {
+            notify('error', 'Insufficient available balance.');
+            return;
+          }
+        }
+
+        if (!withdrawAddress.trim().startsWith('0x') || withdrawAddress.trim().length < 20) {
+          notify('error', 'Enter a valid BEP20 (0x...) destination wallet address.');
+          return;
+        }
+
+        const fee = isFrt ? 0 : 2.00;
+        const netAmount = Number((amt - fee).toFixed(2));
+        const newWdr = {
+          id: `WDR-${Math.floor(10000 + Math.random() * 90000)}`,
+          userId: currentUser.id,
+          userName: currentUser.name,
+          currency: withdrawCurrency,
+          network: 'BEP20',
+          amount: Number(amt.toFixed(2)),
+          fee,
+          netAmount,
+          destinationAddress: withdrawAddress.trim(),
+          status: 'PENDING',
+          txHash: '',
+          createdAt: new Date().toLocaleString()
+        };
+
+        setUsers(prev =>
+          prev.map(u => {
+            if (u.id !== currentUser.id) return u;
+            if (isFrt) {
+              return {
+                ...u,
+                frtBalance: Number(Math.max(0, (u.frtBalance || 0) - amt).toFixed(2))
+              };
+            }
+            return {
+              ...u,
+              balance: Number((u.balance - amt).toFixed(2)),
+              lockedBalance: Number((u.lockedBalance + amt).toFixed(2))
+            };
+          })
+        );
+        setWithdrawals(prev => [newWdr, ...prev]);
+        setWithdrawAddress('');
+        notify(
+          'success',
+          isFrt
+            ? `FRT Withdrawal ${newWdr.id} submitted (${amt.toFixed(0)} FRT).`
+            : `Withdrawal ${newWdr.id} submitted ($${amt.toFixed(2)} escrowed).`
+        );
+      };
+
+      // Admin Deposit Decision
+      const handleAdminDepositDecision = (deposit, decision) => {
+        setDeposits(prev =>
+          prev.map(d =>
+            d.id === deposit.id
+              ? { ...d, status: decision, reviewedBy: currentUser.id }
+              : d
+          )
+        );
+        if (decision === 'APPROVED') {
+          setUsers(prev =>
+            prev.map(u =>
+              u.id === deposit.userId
+                ? { ...u, balance: Number((u.balance + deposit.amount).toFixed(2)) }
+                : u
+            )
+          );
+        }
+        setAuditLogs(prev => [
+          {
+            id: `AUD-${Date.now().toString().slice(-4)}`,
+            actor: currentUser.id,
+            action: `DEPOSIT_${decision}`,
+            detail: `${deposit.id} ($${deposit.amount.toFixed(2)} ${deposit.currency}) for ${deposit.userName}`,
+            time: new Date().toLocaleTimeString()
+          },
+          ...prev
+        ]);
+        setConfirmAction(null);
+        notify('success', `Deposit ${deposit.id} marked as ${decision}.`);
+      };
+
+      // Admin Withdrawal Decision
+      const handleAdminWithdrawalDecision = (withdrawal, decision) => {
+        const isFrt = withdrawal.currency === 'FRT';
+        setWithdrawals(prev =>
+          prev.map(w =>
+            w.id === withdrawal.id
+              ? { ...w, status: decision, txHash: decision === 'SETTLED' ? txHashInput.trim() : '' }
+              : w
+          )
+        );
+        if (decision === 'SETTLED') {
+          if (!isFrt) {
+            setUsers(prev =>
+              prev.map(u =>
+                u.id === withdrawal.userId
+                  ? { ...u, lockedBalance: Number(Math.max(0, u.lockedBalance - withdrawal.amount).toFixed(2)) }
+                  : u
+              )
+            );
+          }
+        } else {
+          setUsers(prev =>
+            prev.map(u => {
+              if (u.id !== withdrawal.userId) return u;
+              if (isFrt) {
+                return {
+                  ...u,
+                  frtBalance: Number(((u.frtBalance || 0) + withdrawal.amount).toFixed(2))
+                };
+              }
+              return {
+                ...u,
+                balance: Number((u.balance + withdrawal.amount).toFixed(2)),
+                lockedBalance: Number(Math.max(0, u.lockedBalance - withdrawal.amount).toFixed(2))
+              };
+            })
+          );
+        }
+        setAuditLogs(prev => [
+          {
+            id: `AUD-${Date.now().toString().slice(-4)}`,
+            actor: currentUser.id,
+            action: `WITHDRAWAL_${decision}`,
+            detail: isFrt
+              ? `${withdrawal.id} (${withdrawal.amount.toFixed(0)} FRT) for ${withdrawal.userName}`
+              : `${withdrawal.id} ($${withdrawal.amount.toFixed(2)} ${withdrawal.currency}) for ${withdrawal.userName}`,
+            time: new Date().toLocaleTimeString()
+          },
+          ...prev
+        ]);
+        setTxHashInput('');
+        setConfirmAction(null);
+        notify('success', `Withdrawal ${withdrawal.id} marked as ${decision}.`);
+      };
+
+      // Vault Update & Custom QR Upload Handlers
+      const handleQrFileUpload = (e) => {
+        const file = e.target.files?.[0];
+        if (!file) return;
+        const reader = new FileReader();
+        reader.onload = () => {
+          setVaults(prev => ({
+            ...prev,
+            SHARED_BEP20: {
+              ...prev.SHARED_BEP20,
+              customQrDataUrl: String(reader.result || ''),
+              updatedAt: new Date().toLocaleString(),
+              updatedBy: currentUser.id
+            }
+          }));
+          notify('success', 'Custom BEP20 QR Code image uploaded and live for players.');
+        };
+        reader.readAsDataURL(file);
+      };
+
+      const handleConfirmVaultSave = async () => {
+        if (!newVaultAddress.trim().startsWith('0x') || newVaultAddress.trim().length < 20) {
+          notify('error', 'Enter a valid BEP20 (0x...) wallet address.');
+          return;
+        }
+        const isGaValid = await verifyTotpToken(
+          currentUser.gaSecret || 'JBSWY3DPEHPK3PXP',
+          vault2faInput
+        );
+        if (!isGaValid && vault2faInput.trim() !== (currentUser.admin2faPin || '2026')) {
+          notify('error', 'Invalid 6-digit Google Authenticator code.');
+          return;
+        }
+        setVaults(prev => ({
+          ...prev,
+          SHARED_BEP20: {
+            ...prev.SHARED_BEP20,
+            address: newVaultAddress.trim(),
+            updatedAt: new Date().toLocaleString(),
+            updatedBy: currentUser.id
+          }
+        }));
+        setPendingVaultConfirm(false);
+        setVault2faInput('');
+        notify('success', 'Unified USDT/USDC BEP20 Vault address updated.');
+      };
+
+      // Financial Metrics
+      const financeStats = useMemo(() => {
+        const totalApprovedDeposits = deposits
+          .filter(d => d.status === 'APPROVED')
+          .reduce((acc, d) => acc + d.amount, 0);
+        const totalSettledWithdrawals = withdrawals
+          .filter(w => w.status === 'SETTLED')
+          .reduce((acc, w) => acc + w.amount, 0);
+        const totalVolume = userPredictions.reduce((acc, p) => acc + p.amount, 0);
+        const totalPayouts = userPredictions
+          .filter(p => p.status === 'WON')
+          .reduce((acc, p) => acc + p.payout, 0);
+        const netHouseProfit = Number((totalVolume - totalPayouts).toFixed(2));
+        return {
+          totalApprovedDeposits,
+          totalSettledWithdrawals,
+          totalVolume,
+          totalPayouts,
+          netHouseProfit
+        };
+      }, [deposits, withdrawals, userPredictions]);
+
+      const sharedVault = vaults.SHARED_BEP20;
+      const effectiveQrUrl =
+        sharedVault.customQrDataUrl ||
+        `https://api.qrserver.com/v1/create-qr-code/?size=200x200&data=${encodeURIComponent(sharedVault.address)}`;
+
+      // ============================================================================
+      // 1. LOGIN & PASSWORD RECOVERY VIEW
+      // ============================================================================
+      if (!currentUser) {
+        return (
+          <div className="min-h-screen bg-[#050814] text-slate-100 flex items-center justify-center p-4 relative overflow-hidden">
+            <div className="absolute -top-32 -left-32 w-96 h-96 rounded-full bg-indigo-600/20 blur-3xl pointer-events-none" />
+            <div className="absolute -bottom-32 -right-32 w-96 h-96 rounded-full bg-fuchsia-600/20 blur-3xl pointer-events-none" />
+
+            {toast && (
+              <div
+                className={`fixed top-4 right-4 z-50 px-4 py-3 rounded-2xl border text-xs font-bold shadow-2xl ${
+                  toast.type === 'error'
+                    ? 'bg-rose-950/95 border-rose-500/50 text-rose-200'
+                    : 'bg-emerald-950/95 border-emerald-500/50 text-emerald-200'
+                }`}
+              >
+                {toast.message}
+              </div>
+            )}
+
+            <div className="w-full max-w-md bg-[#0B1124]/95 border border-indigo-500/30 rounded-3xl p-7 shadow-2xl backdrop-blur-xl space-y-6 relative z-10">
+              <div className="text-center space-y-2">
+                <div className="w-14 h-14 mx-auto rounded-2xl bg-gradient-to-br from-cyan-500 via-indigo-600 to-fuchsia-600 flex items-center justify-center shadow-lg shadow-indigo-600/30">
+                  <Icon name="sparkles" className="w-7 h-7 text-white" />
+                </div>
+                <h1 className="text-2xl font-black tracking-tight text-white">VIBRIX</h1>
+                <p className="text-xs text-slate-400">
+                  {pendingAdminLoginUser
+                    ? 'Google Authenticator 2-Step Verification'
+                    : authMode === 'LOGIN'
+                    ? 'Sign in to Color & Number Prediction + FRT Mining'
+                    : 'Reset your account password'}
+                </p>
+              </div>
+
+              {pendingAdminLoginUser ? (
+                <form onSubmit={handleVerifyAdminLoginGa} className="space-y-4">
+                  <div className="p-3.5 rounded-2xl bg-indigo-500/10 border border-indigo-500/30 text-center space-y-1">
+                    <div className="text-xs font-extrabold text-cyan-300">
+                      Google Authenticator Required
+                    </div>
+                    <p className="text-[11px] text-slate-300">
+                      Open Google Authenticator and enter the 6-digit code for{' '}
+                      <span className="font-bold text-white">{pendingAdminLoginUser.email}</span>
+                    </p>
+                  </div>
+
+                  <div>
+                    <label className="text-[11px] font-bold text-slate-400 block mb-1.5 text-center">
+                      6-Digit Authenticator Code
+                    </label>
+                    <input
+                      type="text"
+                      inputMode="numeric"
+                      maxLength={6}
+                      required
+                      value={loginGaCode}
+                      onChange={e => setLoginGaCode(e.target.value.replace(/\D/g, ''))}
+                      placeholder="000000"
+                      className="w-full px-4 py-3.5 rounded-2xl bg-[#060916] border border-cyan-500/40 text-center font-mono text-xl tracking-[0.4em] font-black text-cyan-300 focus:outline-none focus:border-cyan-400"
+                    />
+                  </div>
+
+                  <button
+                    type="submit"
+                    className="w-full py-3.5 rounded-2xl bg-gradient-to-r from-emerald-500 to-cyan-600 hover:brightness-110 text-white font-black text-sm shadow-lg transition-all"
+                  >
+                    Verify & Enter Admin Desk
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setPendingAdminLoginUser(null);
+                      setLoginGaCode('');
+                    }}
+                    className="w-full py-2 text-xs font-bold text-slate-400 hover:text-white"
+                  >
+                    Cancel & Back to Login
+                  </button>
+                </form>
+              ) : (
+                <form onSubmit={handleAuthSubmit} className="space-y-4">
+                  {authMode === 'LOGIN' && (
+                    <div className="grid grid-cols-2 gap-1.5 p-1 rounded-2xl bg-[#060916] border border-indigo-500/20">
+                      <button
+                        type="button"
+                        onClick={() => setLoginMethod('EMAIL')}
+                        className={`py-2 rounded-xl text-xs font-bold transition-all ${
+                          loginMethod === 'EMAIL'
+                            ? 'bg-indigo-600 text-white shadow'
+                            : 'text-slate-400 hover:text-white'
+                        }`}
+                      >
+                        Email
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setLoginMethod('PHONE')}
+                        className={`py-2 rounded-xl text-xs font-bold transition-all ${
+                          loginMethod === 'PHONE'
+                            ? 'bg-indigo-600 text-white shadow'
+                            : 'text-slate-400 hover:text-white'
+                        }`}
+                      >
+                        Mobile
+                      </button>
+                    </div>
+                  )}
+
+                  <div>
+                    <label className="text-[11px] font-bold text-slate-400 block mb-1.5">
+                      {loginMethod === 'EMAIL' ? 'Email Address' : 'Mobile Number'}
+                    </label>
+                    <input
+                      type="text"
+                      required
+                      value={identifier}
+                      onChange={e => setIdentifier(e.target.value)}
+                      placeholder={loginMethod === 'EMAIL' ? 'player@vibrix.io' : '+91 9876543210'}
+                      className="w-full px-4 py-3 rounded-2xl bg-[#060916] border border-indigo-500/30 text-sm text-white focus:outline-none focus:border-cyan-400"
+                    />
+                  </div>
+
+                  {authMode === 'LOGIN' && (
+                    <div>
+                      <div className="flex items-center justify-between mb-1.5">
+                        <label className="text-[11px] font-bold text-slate-400">Password</label>
+                        <button
+                          type="button"
+                          onClick={() => setAuthMode('RESET')}
+                          className="text-[11px] font-bold text-cyan-400 hover:underline"
+                        >
+                          Forgot Password?
+                        </button>
+                      </div>
+                      <div className="relative">
+                        <input
+                          type={showPassword ? 'text' : 'password'}
+                          required
+                          value={password}
+                          onChange={e => setPassword(e.target.value)}
+                          placeholder="Enter password"
+                          className="w-full px-4 py-3 rounded-2xl bg-[#060916] border border-indigo-500/30 text-sm text-white pr-11 focus:outline-none focus:border-cyan-400"
+                        />
+                        <button
+                          type="button"
+                          onClick={() => setShowPassword(s => !s)}
+                          className="absolute right-3.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-white"
+                        >
+                          <Icon name={showPassword ? 'eye-off' : 'eye'} className="w-4 h-4" />
+                        </button>
+                      </div>
+                    </div>
+                  )}
+
+                  <button
+                    type="submit"
+                    className="w-full py-3.5 rounded-2xl bg-gradient-to-r from-cyan-500 via-indigo-600 to-fuchsia-600 hover:brightness-110 text-white font-black text-sm shadow-lg shadow-indigo-600/30 transition-all"
+                  >
+                    {authMode === 'LOGIN' ? 'Sign In' : 'Send Recovery Link'}
+                  </button>
+
+                  {authMode === 'RESET' && (
+                    <button
+                      type="button"
+                      onClick={() => setAuthMode('LOGIN')}
+                      className="w-full py-2 text-xs font-bold text-slate-400 hover:text-white"
+                    >
+                      Back to Sign In
+                    </button>
+                  )}
+                </form>
+              )}
+
+              {/* Instant One-Tap Access */}
+              <div className="pt-4 border-t border-indigo-500/20 space-y-2.5">
+                <span className="text-[10px] font-extrabold uppercase tracking-wider text-slate-500 block text-center">
+                  Quick One-Tap Access
+                </span>
+                <div className="grid grid-cols-2 gap-2.5">
+                  <button
+                    type="button"
+                    onClick={() => quickLogin('USER')}
+                    className="py-2.5 px-3 rounded-2xl bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-500/30 text-emerald-300 text-xs font-extrabold transition-all"
+                  >
+                    Player Login
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => quickLogin('ADMIN')}
+                    className="py-2.5 px-3 rounded-2xl bg-fuchsia-500/15 hover:bg-fuchsia-500/25 border border-fuchsia-500/30 text-fuchsia-300 text-xs font-extrabold transition-all"
+                  >
+                    Admin Login
+                  </button>
+                </div>
+              </div>
+            </div>
+          </div>
+        );
+      }
+
+      // ============================================================================
+      // 2. ADMIN COMMAND CENTER VIEW
+      // ============================================================================
+      if (currentUser.role === 'ADMIN') {
+        const pendingDepositsCount = deposits.filter(d => d.status === 'PENDING').length;
+        const pendingWithdrawalsCount = withdrawals.filter(w => w.status === 'PENDING').length;
+        const playerUsers = users.filter(u => u.role === 'USER');
+
+        return (
+          <div className="min-h-screen bg-[#050814] text-slate-100 flex flex-col lg:flex-row pb-24 lg:pb-0">
+            {toast && (
+              <div
+                className={`fixed top-4 right-4 z-50 px-4 py-3 rounded-2xl border text-xs font-bold shadow-2xl ${
+                  toast.type === 'error'
+                    ? 'bg-rose-950/95 border-rose-500/50 text-rose-200'
+                    : 'bg-emerald-950/95 border-emerald-500/50 text-emerald-200'
+                }`}
+              >
+                {toast.message}
+              </div>
+            )}
+
+            {/* Confirmation Modal for Deposit / Withdrawal */}
+            {confirmAction && (
+              <div className="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center p-4">
+                <div className="w-full max-w-md bg-[#0B1124] border border-indigo-500/40 rounded-3xl p-6 space-y-4 shadow-2xl">
+                  <div className="flex items-center justify-between">
+                    <h3 className="text-base font-black text-white">{confirmAction.title}</h3>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setConfirmAction(null);
+                        setTxHashInput('');
+                      }}
+                      className="p-1.5 rounded-xl bg-white/5 text-slate-400 hover:text-white"
+                    >
+                      <Icon name="x" className="w-4 h-4" />
+                    </button>
+                  </div>
+                  <p className="text-xs text-slate-300">{confirmAction.description}</p>
+
+                  <div className="p-3.5 rounded-2xl bg-[#060916] border border-indigo-500/25 space-y-1.5 text-xs">
+                    <div className="flex justify-between">
+                      <span className="text-slate-400">Player:</span>
+                      <span className="font-bold text-white">{confirmAction.item.userName}</span>
+                    </div>
+                    <div className="flex justify-between">
+                      <span className="text-slate-400">Amount:</span>
+                      <span className="font-extrabold text-emerald-400">
+                        {confirmAction.item.currency === 'FRT'
+                          ? `${confirmAction.item.amount.toFixed(0)} FRT`
+                          : `$${confirmAction.item.amount.toFixed(2)} ${confirmAction.item.currency}`}
+                      </span>
+                    </div>
+                    {confirmAction.item.txid && (
+                      <div className="pt-1 border-t border-indigo-500/20">
+                        <span className="text-[10px] text-slate-400 block">Transaction Hash (TXID):</span>
+                        <span className="font-mono text-[11px] text-cyan-300 break-all">
+                          {confirmAction.item.txid}
+                        </span>
+                      </div>
+                    )}
+                    {confirmAction.item.destinationAddress && (
+                      <div className="pt-1 border-t border-indigo-500/20">
+                        <span className="text-[10px] text-slate-400 block">Destination BEP20 Wallet:</span>
+                        <span className="font-mono text-[11px] text-amber-300 break-all">
+                          {confirmAction.item.destinationAddress}
+                        </span>
+                      </div>
+                    )}
+                  </div>
+
+                  {confirmAction.type === 'WITHDRAWAL' && confirmAction.decision === 'SETTLED' && (
+                    <div>
+                      <label className="text-[11px] font-bold text-slate-300 block mb-1">
+                        Payout TX Hash (Optional)
+                      </label>
+                      <input
+                        type="text"
+                        value={txHashInput}
+                        onChange={e => setTxHashInput(e.target.value)}
+                        placeholder="0x..."
+                        className="w-full px-3 py-2 rounded-xl bg-[#060916] border border-indigo-500/30 font-mono text-xs text-white"
+                      />
+                    </div>
+                  )}
+
+                  <div className="flex gap-2.5 pt-2">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setConfirmAction(null);
+                        setTxHashInput('');
+                      }}
+                      className="flex-1 py-2.5 rounded-xl bg-white/5 hover:bg-white/10 text-xs font-bold text-slate-300"
+                    >
+                      Cancel
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        confirmAction.type === 'DEPOSIT'
+                          ? handleAdminDepositDecision(confirmAction.item, confirmAction.decision)
+                          : handleAdminWithdrawalDecision(confirmAction.item, confirmAction.decision)
+                      }
+                      className={`flex-1 py-2.5 rounded-xl text-xs font-black text-white ${
+                        confirmAction.decision === 'APPROVED' || confirmAction.decision === 'SETTLED'
+                          ? 'bg-emerald-600 hover:bg-emerald-500'
+                          : 'bg-rose-600 hover:bg-rose-500'
+                      }`}
+                    >
+                      Confirm {confirmAction.decision}
+                    </button>
+                  </div>
+                </div>
+              </div>
+            )}
+
+            {/* Desktop Sidebar */}
+            <aside className="hidden lg:flex lg:w-72 lg:flex-col bg-[#080D1E] border-r border-indigo-500/20 p-5 justify-between shrink-0">
+              <div className="space-y-6">
+                <div className="flex items-center gap-3">
+                  <div className="w-10 h-10 rounded-2xl bg-gradient-to-br from-cyan-500 to-fuchsia-600 flex items-center justify-center shadow-lg">
+                    <Icon name="shield" className="w-5 h-5 text-white" />
+                  </div>
+                  <div>
+                    <h1 className="text-base font-black tracking-tight text-white">VIBRIX ADMIN</h1>
+                    <span className="text-[10px] font-bold text-cyan-400">Command & Profit Desk</span>
+                  </div>
+                </div>
+
+                <div className="space-y-1.5">
+                  <span className="text-[10px] font-extrabold uppercase tracking-wider text-slate-500 px-2">
+                    Core Operations
+                  </span>
+                  {[
+                    { id: 'LIVE', label: 'Live Telemetry', icon: 'activity' },
+                    { id: 'PLAYERS', label: `Players (${playerUsers.length})`, icon: 'users' },
+                    { id: 'DEPOSITS', label: 'Deposits', badge: pendingDepositsCount, icon: 'arrow-down-left' },
+                    { id: 'WITHDRAWALS', label: 'Payouts', badge: pendingWithdrawalsCount, icon: 'arrow-up-right' }
+                  ].map(item => {
+                    const active = adminTab === item.id;
+                    return (
+                      <button
+                        key={item.id}
+                        type="button"
+                        onClick={() => setAdminTab(item.id)}
+                        className={`w-full flex items-center justify-between px-3.5 py-2.5 rounded-2xl text-xs font-bold transition-all ${
+                          active
+                            ? 'bg-gradient-to-r from-indigo-600 to-fuchsia-600 text-white shadow-lg'
+                            : 'text-slate-400 hover:bg-white/5 hover:text-white'
+                        }`}
+                      >
+                        <span className="flex items-center gap-2.5">
+                          <Icon name={item.icon} className="w-4 h-4" />
+                          {item.label}
+                        </span>
+                        {item.badge > 0 && (
+                          <span className="px-2 py-0.5 rounded-full bg-amber-400 text-slate-950 text-[10px] font-black">
+                            {item.badge}
+                          </span>
+                        )}
+                      </button>
+                    );
+                  })}
+                </div>
+
+                {/* Vibrant 2x2 More & Governance Tiles */}
+                <div className="space-y-2">
+                  <span className="text-[10px] font-extrabold uppercase tracking-wider text-slate-500 px-2">
+                    More & Governance
+                  </span>
+                  <div className="grid grid-cols-2 gap-2">
+                    <button
+                      type="button"
+                      onClick={() => setAdminTab('FINANCE')}
+                      className={`p-3 rounded-2xl border text-left transition-all ${
+                        adminTab === 'FINANCE'
+                          ? 'bg-emerald-500/25 border-emerald-400 text-white'
+                          : 'bg-gradient-to-br from-emerald-500/10 to-teal-500/5 border-emerald-500/25 text-emerald-200 hover:border-emerald-400/50'
+                      }`}
+                    >
+                      <Icon name="bar-chart-3" className="w-4 h-4 text-emerald-400 mb-1.5" />
+                      <div className="text-[11px] font-extrabold">Financials</div>
+                      <div className="text-[9px] text-emerald-300/80">P&L Ledger</div>
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => setAdminTab('VAULTS')}
+                      className={`p-3 rounded-2xl border text-left transition-all ${
+                        adminTab === 'VAULTS'
+                          ? 'bg-amber-500/25 border-amber-400 text-white'
+                          : 'bg-gradient-to-br from-amber-500/10 to-orange-500/5 border-amber-500/25 text-amber-200 hover:border-amber-400/50'
+                      }`}
+                    >
+                      <Icon name="qr-code" className="w-4 h-4 text-amber-400 mb-1.5" />
+                      <div className="text-[11px] font-extrabold">Vaults</div>
+                      <div className="text-[9px] text-amber-300/80">BEP20 & QR</div>
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => setAdminTab('CONFIG')}
+                      className={`p-3 rounded-2xl border text-left transition-all ${
+                        adminTab === 'CONFIG'
+                          ? 'bg-cyan-500/25 border-cyan-400 text-white'
+                          : 'bg-gradient-to-br from-cyan-500/10 to-indigo-500/5 border-cyan-500/25 text-cyan-200 hover:border-cyan-400/50'
+                      }`}
+                    >
+                      <Icon name="sliders" className="w-4 h-4 text-cyan-400 mb-1.5" />
+                      <div className="text-[11px] font-extrabold">Config</div>
+                      <div className="text-[9px] text-cyan-300/80">FRT & Admin</div>
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => setAdminTab('COMPLIANCE')}
+                      className={`p-3 rounded-2xl border text-left transition-all ${
+                        adminTab === 'COMPLIANCE'
+                          ? 'bg-fuchsia-500/25 border-fuchsia-400 text-white'
+                          : 'bg-gradient-to-br from-fuchsia-500/10 to-purple-500/5 border-fuchsia-500/25 text-fuchsia-200 hover:border-fuchsia-400/50'
+                      }`}
+                    >
+                      <Icon name="file-text" className="w-4 h-4 text-fuchsia-400 mb-1.5" />
+                      <div className="text-[11px] font-extrabold">Security</div>
+                      <div className="text-[9px] text-fuchsia-300/80">Audit Logs</div>
+                    </button>
+                  </div>
+                </div>
+              </div>
+
+              <button
+                type="button"
+                onClick={() => setCurrentUserId(null)}
+                className="w-full py-2.5 px-3 rounded-2xl bg-rose-500/15 hover:bg-rose-500/25 border border-rose-500/30 text-rose-300 text-xs font-extrabold flex items-center justify-center gap-2"
+              >
+                <Icon name="log-out" className="w-4 h-4" /> Sign Out
+              </button>
+            </aside>
+
+            {/* Main Admin Content Area */}
+            <main className="flex-1 p-4 md:p-6 max-w-7xl mx-auto w-full space-y-5">
+              {/* Top Bar */}
+              <header className="flex items-center justify-between bg-[#0B1124]/90 border border-indigo-500/25 rounded-3xl px-4 py-3">
+                <div>
+                  <h2 className="text-base md:text-lg font-black text-white">
+                    {adminTab === 'LIVE' && 'Live Multi-Tier Telemetry & Profit Advisor'}
+                    {adminTab === 'PLAYERS' && 'Player Accounts, Passwords & FRT Wallets'}
+                    {adminTab === 'DEPOSITS' && 'BEP20 Deposit Verification'}
+                    {adminTab === 'WITHDRAWALS' && 'Payout & Withdrawal Queue'}
+                    {adminTab === 'FINANCE' && 'Financials & House P&L'}
+                    {adminTab === 'VAULTS' && 'Unified BEP20 Vault & Custom QR'}
+                    {adminTab === 'CONFIG' && 'FRT Token Rate & Admin Security'}
+                    {adminTab === 'COMPLIANCE' && 'Audit Trail & Security Governance'}
+                  </h2>
+                  <p className="text-[11px] text-slate-400">
+                    House Net P&L:{' '}
+                    <span className="text-emerald-400 font-extrabold">
+                      ${financeStats.netHouseProfit.toFixed(2)}
+                    </span>{' '}
+                    • FRT Rate: <span className="text-amber-300 font-bold">{config.frtPerDollar} FRT / $1</span>
+                  </p>
+                </div>
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setConfig(prev => ({ ...prev, isPaused: !prev.isPaused }))}
+                    className={`px-3 py-2 rounded-2xl text-xs font-extrabold flex items-center gap-1.5 border ${
+                      config.isPaused
+                        ? 'bg-emerald-500/20 border-emerald-400/40 text-emerald-300'
+                        : 'bg-amber-500/20 border-amber-400/40 text-amber-300'
+                    }`}
+                  >
+                    <Icon name={config.isPaused ? 'play' : 'pause'} className="w-3.5 h-3.5" />
+                    {config.isPaused ? 'Resume' : 'Pause'}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setCurrentUserId(null)}
+                    className="lg:hidden p-2 rounded-2xl bg-rose-500/15 border border-rose-500/30 text-rose-300"
+                  >
+                    <Icon name="log-out" className="w-4 h-4" />
+                  </button>
+                </div>
+              </header>
+
+              {/* TAB 1: LIVE TELEMETRY & PROFIT ADVISOR */}
+              {adminTab === 'LIVE' && (
+                <div className="space-y-4">
+                  {/* Auto-Bet Calculation Test Bar */}
+                  <div className="flex flex-wrap items-center justify-between gap-3 bg-[#0B1124]/95 border border-cyan-500/30 rounded-3xl px-4 py-3">
+                    <div>
+                      <div className="text-xs font-black text-white flex items-center gap-2">
+                        <span>Live Auto-Bet Calculation Tester</span>
+                        <span
+                          className={`px-2 py-0.5 rounded-full text-[10px] font-extrabold ${
+                            autoSimBets
+                              ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/40'
+                              : 'bg-slate-700/40 text-slate-400'
+                          }`}
+                        >
+                          {autoSimBets ? 'RUNNING' : 'STOPPED'}
+                        </span>
+                      </div>
+                      <p className="text-[11px] text-slate-400">
+                        Automatically places sample color & number bets every 2s to verify live payout & profit math.
+                      </p>
+                    </div>
+                    <div className="flex items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          injectSimulatedBets(10);
+                          notify('success', '10 test bets added across active rounds.');
+                        }}
+                        className="px-3 py-2 rounded-2xl bg-indigo-600/30 hover:bg-indigo-600/50 border border-indigo-400/40 text-indigo-200 text-xs font-extrabold"
+                      >
+                        +10 Test Bets
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setAutoSimBets(s => !s)}
+                        className={`px-3.5 py-2 rounded-2xl text-xs font-black transition-all ${
+                          autoSimBets
+                            ? 'bg-rose-600/25 border border-rose-500/40 text-rose-200 hover:bg-rose-600/40'
+                            : 'bg-emerald-600 text-white hover:bg-emerald-500'
+                        }`}
+                      >
+                        {autoSimBets ? 'Stop Auto-Bets' : 'Start Auto-Bets'}
+                      </button>
+                    </div>
+                  </div>
+
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                    {GAME_TIERS.map(tier => {
+                      const st = tierStates[tier.id];
+                      const colorPoolTotal =
+                        (st.pools.GREEN || 0) + (st.pools.VIOLET || 0) + (st.pools.RED || 0);
+                      const numberPoolTotal = Object.values(st.numberPools || {}).reduce(
+                        (sum, v) => sum + (v || 0),
+                        0
+                      );
+                      const totalPool = Number((colorPoolTotal + numberPoolTotal).toFixed(2));
+
+                      const numberOutcomes = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9].map(num => {
+                        const meta = NUMBER_META[num];
+                        const primaryColorPayout =
+                          (st.pools[meta.color] || 0) * config.colors[meta.color].multiplier;
+                        const secondaryColorPayout = meta.secondary
+                          ? (st.pools[meta.secondary] || 0) * 1.5
+                          : 0;
+                        const exactNumberPayout = (st.numberPools[num] || 0) * 9.0;
+                        const totalOutcomePayout = Number(
+                          (primaryColorPayout + secondaryColorPayout + exactNumberPayout).toFixed(2)
+                        );
+                        const profit = Number((totalPool - totalOutcomePayout).toFixed(2));
+                        return {
+                          num,
+                          color: meta.color,
+                          bet: st.numberPools[num] || 0,
+                          payout: totalOutcomePayout,
+                          profit
+                        };
+                      });
+
+                      const bestNumberOutcome = [...numberOutcomes].sort((a, b) => b.profit - a.profit)[0];
+
+                      const colorMetrics = ['GREEN', 'VIOLET', 'RED'].map(c => {
+                        const matchingNums = numberOutcomes.filter(n => n.color === c);
+                        const bestNumInColor = [...matchingNums].sort((a, b) => b.profit - a.profit)[0];
+                        const pool = st.pools[c] || 0;
+                        return {
+                          color: c,
+                          pool,
+                          bestNum: bestNumInColor.num,
+                          payout: bestNumInColor.payout,
+                          profit: bestNumInColor.profit
+                        };
+                      });
+
+                      const bestOption = [...colorMetrics].sort((a, b) => b.profit - a.profit)[0];
+
+                      return (
+                        <div
+                          key={tier.id}
+                          className="bg-[#0B1124]/95 border border-indigo-500/30 rounded-3xl p-4 space-y-3.5 shadow-xl"
+                        >
+                          {/* Header */}
+                          <div className="flex items-center justify-between">
+                            <div className="flex items-center gap-2.5">
+                              <span className="px-2.5 py-1 rounded-xl bg-indigo-600 text-white text-xs font-black">
+                                {tier.short}
+                              </span>
+                              <div>
+                                <div className="text-xs font-extrabold text-white">{tier.label}</div>
+                                <div className="text-[10px] font-mono text-slate-400">#{st.roundNumber}</div>
+                              </div>
+                            </div>
+                            <div className="flex items-center gap-2">
+                              <span className="text-[11px] text-slate-400">
+                                Total Bets: <strong className="text-white">${totalPool.toFixed(2)}</strong>
+                              </span>
+                              <span
+                                className={`px-2.5 py-1 rounded-xl font-mono text-xs font-black ${
+                                  st.timeLeft <= 5
+                                    ? 'bg-rose-500/25 text-rose-300 border border-rose-500/40'
+                                    : 'bg-cyan-500/20 text-cyan-300 border border-cyan-500/30'
+                                }`}
+                              >
+                                {st.timeLeft}s
+                              </span>
+                            </div>
+                          </div>
+
+                          {/* Live Max Company Profit Banner */}
+                          <div className="p-3 rounded-2xl bg-gradient-to-r from-emerald-500/20 via-teal-500/10 to-cyan-500/15 border border-emerald-400/40 flex items-center justify-between gap-2">
+                            <div className="space-y-0.5">
+                              <span className="text-[10px] font-extrabold uppercase tracking-wider text-emerald-300 block">
+                                Exact House Profit Advisor (Total Bets − Total Payout)
+                              </span>
+                              <div className="text-xs font-black text-white">
+                                Best: <span className="text-emerald-300">No. {bestNumberOutcome.num} ({bestNumberOutcome.color})</span>{' '}
+                                <span className={bestNumberOutcome.profit >= 0 ? 'text-emerald-300' : 'text-rose-300'}>
+                                  ({bestNumberOutcome.profit >= 0
+                                    ? `+$${bestNumberOutcome.profit.toFixed(2)}`
+                                    : `-$${Math.abs(bestNumberOutcome.profit).toFixed(2)}`})
+                                </span>
+                              </div>
+                              <div className="text-[10px] font-mono text-slate-300">
+                                Pool ${totalPool.toFixed(2)} − Pay ${bestNumberOutcome.payout.toFixed(2)} ={' '}
+                                <span className="text-emerald-300 font-bold">
+                                  {bestNumberOutcome.profit >= 0
+                                    ? `+$${bestNumberOutcome.profit.toFixed(2)}`
+                                    : `-$${Math.abs(bestNumberOutcome.profit).toFixed(2)}`}
+                                </span>
+                              </div>
+                            </div>
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setTierStates(prev => ({
+                                  ...prev,
+                                  [tier.id]: {
+                                    ...prev[tier.id],
+                                    adminOverrideNumber: bestNumberOutcome.num,
+                                    adminOverrideColor: null
+                                  }
+                                }))
+                              }
+                              className="px-3 py-2 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-[11px] font-black transition-all shrink-0"
+                            >
+                              Lock #{bestNumberOutcome.num}
+                            </button>
+                          </div>
+
+                          {/* Color Payout & Profit Cards */}
+                          <div className="grid grid-cols-3 gap-2">
+                            {colorMetrics.map(m => {
+                              const isBest = m.color === bestOption.color;
+                              const isLocked = st.adminOverrideColor === m.color;
+                              return (
+                                <button
+                                  key={m.color}
+                                  type="button"
+                                  onClick={() =>
+                                    setTierStates(prev => ({
+                                      ...prev,
+                                      [tier.id]: {
+                                        ...prev[tier.id],
+                                        adminOverrideColor: isLocked ? null : m.color,
+                                        adminOverrideNumber: null
+                                      }
+                                    }))
+                                  }
+                                  className={`p-2.5 rounded-2xl border text-left transition-all relative ${
+                                    isLocked
+                                      ? 'bg-amber-500/25 border-amber-400 ring-2 ring-amber-400/40'
+                                      : isBest
+                                      ? 'bg-emerald-500/15 border-emerald-400/50'
+                                      : 'bg-[#060916] border-indigo-500/20 hover:border-indigo-400/40'
+                                  }`}
+                                >
+                                  {isBest && (
+                                    <span className="absolute -top-2 right-2 px-1.5 py-0.2 rounded bg-emerald-500 text-slate-950 text-[9px] font-black">
+                                      BEST
+                                    </span>
+                                  )}
+                                  <div className="text-[11px] font-black text-white">
+                                    {m.color} <span className="text-cyan-300 font-mono text-[10px]">(#{m.bestNum})</span>
+                                  </div>
+                                  <div className="text-[10px] text-slate-400">Color Pool: ${m.pool.toFixed(0)}</div>
+                                  <div className="text-[10px] text-rose-300">Total Pay: ${m.payout.toFixed(2)}</div>
+                                  <div
+                                    className={`text-[10px] font-extrabold mt-0.5 ${
+                                      m.profit >= 0 ? 'text-emerald-400' : 'text-rose-400'
+                                    }`}
+                                  >
+                                    {m.profit >= 0 ? `+$${m.profit.toFixed(2)}` : `-$${Math.abs(m.profit).toFixed(2)}`}
+                                  </div>
+                                </button>
+                              );
+                            })}
+                          </div>
+
+                          {/* Number Prediction 0-9 Grid */}
+                          <div className="space-y-1.5">
+                            <div className="flex items-center justify-between text-[10px] text-slate-400">
+                              <span className="font-bold">Number (0–9) • Bet / Total Pay / Net Profit</span>
+                              {(st.adminOverrideColor || st.adminOverrideNumber !== null) && (
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    setTierStates(prev => ({
+                                      ...prev,
+                                      [tier.id]: {
+                                        ...prev[tier.id],
+                                        adminOverrideColor: null,
+                                        adminOverrideNumber: null
+                                      }
+                                    }))
+                                  }
+                                  className="text-amber-300 font-bold hover:underline"
+                                >
+                                  Reset to Auto
+                                </button>
+                              )}
+                            </div>
+                            <div className="grid grid-cols-5 gap-1.5">
+                              {numberOutcomes.map(item => {
+                                const isNumLocked = st.adminOverrideNumber === item.num;
+                                const isBestNum = item.num === bestNumberOutcome.num;
+                                const dotColor =
+                                  item.color === 'GREEN'
+                                    ? 'text-emerald-400'
+                                    : item.color === 'RED'
+                                    ? 'text-rose-400'
+                                    : 'text-fuchsia-400';
+                                return (
+                                  <button
+                                    key={item.num}
+                                    type="button"
+                                    onClick={() =>
+                                      setTierStates(prev => ({
+                                        ...prev,
+                                        [tier.id]: {
+                                          ...prev[tier.id],
+                                          adminOverrideNumber: isNumLocked ? null : item.num,
+                                          adminOverrideColor: null
+                                        }
+                                      }))
+                                    }
+                                    className={`py-1.5 px-1 rounded-xl border text-center transition-all ${
+                                      isNumLocked
+                                        ? 'bg-amber-500/30 border-amber-400 text-white'
+                                        : isBestNum
+                                        ? 'bg-emerald-500/15 border-emerald-400/60 text-white'
+                                        : 'bg-[#060916] border-indigo-500/20 hover:border-cyan-400/50 text-slate-200'
+                                    }`}
+                                  >
+                                    <div className="text-xs font-black flex items-center justify-center gap-1">
+                                      <span>{item.num}</span>
+                                      <span className={`text-[9px] font-extrabold ${dotColor}`}>
+                                        {item.color[0]}
+                                      </span>
+                                    </div>
+                                    <div className="text-[8px] text-cyan-300 font-mono">Bet:${item.bet}</div>
+                                    <div className="text-[8px] text-rose-300/90 font-mono">Pay:${item.payout.toFixed(0)}</div>
+                                    <div
+                                      className={`text-[9px] font-mono font-extrabold ${
+                                        item.profit >= 0 ? 'text-emerald-400' : 'text-rose-400'
+                                      }`}
+                                    >
+                                      {item.profit >= 0 ? `+$${item.profit.toFixed(0)}` : `-$${Math.abs(item.profit).toFixed(0)}`}
+                                    </div>
+                                  </button>
+                                );
+                              })}
+                            </div>
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
+
+              {/* TAB 2: PLAYERS COMPACT GRID CARDS */}
+              {adminTab === 'PLAYERS' && (
+                <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+                  {playerUsers.map(player => {
+                    const isEditing = editingPlayerId === player.id;
+                    return (
+                      <div
+                        key={player.id}
+                        className="bg-[#0B1124]/95 border border-indigo-500/30 rounded-3xl p-4 space-y-3 shadow-lg"
+                      >
+                        <div className="flex items-start justify-between">
+                          <div>
+                            <div className="text-sm font-black text-white">{player.name}</div>
+                            <div className="text-[11px] text-slate-400">{player.email}</div>
+                            <div className="text-[10px] font-mono text-slate-500">{player.phone}</div>
+                          </div>
+                          <span
+                            className={`px-2 py-0.5 rounded-full text-[10px] font-extrabold ${
+                              player.status === 'ACTIVE'
+                                ? 'bg-emerald-500/15 text-emerald-300 border border-emerald-500/30'
+                                : 'bg-rose-500/15 text-rose-300 border border-rose-500/30'
+                            }`}
+                          >
+                            {player.status}
+                          </span>
+                        </div>
+
+                        {isEditing ? (
+                          <div className="space-y-2.5 pt-1 text-xs">
+                            <input
+                              type="text"
+                              value={editPlayerForm.name}
+                              onChange={e => setEditPlayerForm({ ...editPlayerForm, name: e.target.value })}
+                              placeholder="Full Name"
+                              className="w-full px-2.5 py-1.5 rounded-xl bg-[#060916] border border-indigo-500/30 text-white"
+                            />
+                            <div className="grid grid-cols-2 gap-2">
+                              <input
+                                type="email"
+                                value={editPlayerForm.email}
+                                onChange={e => setEditPlayerForm({ ...editPlayerForm, email: e.target.value })}
+                                placeholder="Email"
+                                className="w-full px-2.5 py-1.5 rounded-xl bg-[#060916] border border-indigo-500/30 text-white"
+                              />
+                              <input
+                                type="text"
+                                value={editPlayerForm.phone}
+                                onChange={e => setEditPlayerForm({ ...editPlayerForm, phone: e.target.value })}
+                                placeholder="Phone"
+                                className="w-full px-2.5 py-1.5 rounded-xl bg-[#060916] border border-indigo-500/30 text-white"
+                              />
+                            </div>
+                            <div>
+                              <label className="text-[10px] text-fuchsia-300 font-bold">Login Password</label>
+                              <input
+                                type="text"
+                                value={editPlayerForm.passwordHash}
+                                onChange={e => setEditPlayerForm({ ...editPlayerForm, passwordHash: e.target.value })}
+                                className="w-full px-2.5 py-1.5 rounded-xl bg-[#060916] border border-fuchsia-500/40 font-mono text-fuchsia-200"
+                              />
+                            </div>
+                            <div className="grid grid-cols-2 gap-2">
+                              <div>
+                                <label className="text-[10px] text-slate-400">Balance ($)</label>
+                                <input
+                                  type="number"
+                                  step="0.01"
+                                  value={editPlayerForm.balance}
+                                  onChange={e => setEditPlayerForm({ ...editPlayerForm, balance: e.target.value })}
+                                  className="w-full px-2.5 py-1.5 rounded-xl bg-[#060916] border border-indigo-500/30 text-white"
+                                />
+                              </div>
+                              <div>
+                                <label className="text-[10px] text-slate-400">Escrow ($)</label>
+                                <input
+                                  type="number"
+                                  step="0.01"
+                                  value={editPlayerForm.lockedBalance}
+                                  onChange={e => setEditPlayerForm({ ...editPlayerForm, lockedBalance: e.target.value })}
+                                  className="w-full px-2.5 py-1.5 rounded-xl bg-[#060916] border border-indigo-500/30 text-white"
+                                />
+                              </div>
+                            </div>
+                            <div>
+                              <label className="text-[10px] text-amber-300 font-bold">Frontiers Token (FRT)</label>
+                              <input
+                                type="number"
+                                step="1"
+                                value={editPlayerForm.frtBalance}
+                                onChange={e => setEditPlayerForm({ ...editPlayerForm, frtBalance: e.target.value })}
+                                className="w-full px-2.5 py-1.5 rounded-xl bg-[#060916] border border-amber-500/40 font-mono text-amber-300"
+                              />
+                            </div>
+                            <select
+                              value={editPlayerForm.status}
+                              onChange={e => setEditPlayerForm({ ...editPlayerForm, status: e.target.value })}
+                              className="w-full px-2.5 py-1.5 rounded-xl bg-[#060916] border border-indigo-500/30 text-white"
+                            >
+                              <option value="ACTIVE">ACTIVE</option>
+                              <option value="SUSPENDED">SUSPENDED</option>
+                            </select>
+                            <div className="flex gap-2 pt-1">
+                              <button
+                                type="button"
+                                onClick={() => setEditingPlayerId(null)}
+                                className="flex-1 py-2 rounded-xl bg-white/5 text-slate-300 font-bold"
+                              >
+                                Cancel
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => handleSaveEditedPlayer(player.id)}
+                                className="flex-1 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-black"
+                              >
+                                Save Changes
+                              </button>
+                            </div>
+                          </div>
+                        ) : (
+                          <>
+                            <div className="grid grid-cols-3 gap-2 p-2.5 rounded-xl bg-[#060916] border border-indigo-500/20 text-[11px]">
+                              <div>
+                                <span className="text-slate-500 block text-[10px]">Balance</span>
+                                <span className="font-bold text-emerald-400">${player.balance.toFixed(2)}</span>
+                              </div>
+                              <div>
+                                <span className="text-slate-500 block text-[10px]">FRT Token</span>
+                                <span className="font-mono font-bold text-amber-300">
+                                  {(player.frtBalance || 0).toFixed(0)} FRT
+                                </span>
+                              </div>
+                              <div>
+                                <span className="text-slate-500 block text-[10px]">Pass</span>
+                                <span className="font-mono font-bold text-fuchsia-300">{player.passwordHash}</span>
+                              </div>
+                            </div>
+
+                            <button
+                              type="button"
+                              onClick={() => startEditPlayer(player)}
+                              className="w-full py-2 rounded-xl bg-indigo-600/25 hover:bg-indigo-600/40 border border-indigo-500/35 text-indigo-200 text-xs font-extrabold flex items-center justify-center gap-1.5"
+                            >
+                              <Icon name="edit-3" className="w-3.5 h-3.5" /> Edit Profile, Password & FRT
+                            </button>
+                          </>
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+
+              {/* TAB 3: DEPOSITS COMPACT MINI-CARDS */}
+              {adminTab === 'DEPOSITS' && (
+                <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+                  {deposits.map(dep => (
+                    <div
+                      key={dep.id}
+                      className="bg-[#0B1124]/95 border border-indigo-500/30 rounded-3xl p-4 space-y-3 shadow-lg"
+                    >
+                      <div className="flex items-center justify-between">
+                        <div>
+                          <span className="text-xs font-black text-white">{dep.userName}</span>
+                          <span className="text-[10px] text-slate-400 block">{dep.createdAt}</span>
+                        </div>
+                        <span
+                          className={`px-2 py-0.5 rounded-full text-[10px] font-extrabold ${
+                            dep.status === 'PENDING'
+                              ? 'bg-amber-500/20 text-amber-300 border border-amber-500/40'
+                              : dep.status === 'APPROVED'
+                              ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/40'
+                              : 'bg-rose-500/20 text-rose-300 border border-rose-500/40'
+                          }`}
+                        >
+                          {dep.status}
+                        </span>
+                      </div>
+
+                      <div className="p-2.5 rounded-2xl bg-[#060916] border border-indigo-500/20 flex items-center justify-between">
+                        <span className="text-xs font-bold text-cyan-300">
+                          {dep.currency} ({dep.network})
+                        </span>
+                        <span className="text-base font-black text-emerald-400">
+                          ${dep.amount.toFixed(2)}
+                        </span>
+                      </div>
+
+                      {dep.status === 'PENDING' && (
+                        <div className="grid grid-cols-2 gap-2">
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setConfirmAction({
+                                type: 'DEPOSIT',
+                                decision: 'APPROVED',
+                                title: 'Verify & Approve Deposit',
+                                description: 'Verify the TXID below before crediting player balance.',
+                                item: dep
+                              })
+                            }
+                            className="py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-black"
+                          >
+                            Approve
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setConfirmAction({
+                                type: 'DEPOSIT',
+                                decision: 'REJECTED',
+                                title: 'Reject Deposit Request',
+                                description: 'Inspect TXID before rejecting this deposit.',
+                                item: dep
+                              })
+                            }
+                            className="py-2 rounded-xl bg-rose-600/25 hover:bg-rose-600/40 border border-rose-500/40 text-rose-200 text-xs font-extrabold"
+                          >
+                            Reject
+                          </button>
+                        </div>
+                      )}
+                    </div>
+                  ))}
+                </div>
+              )}
+
+              {/* TAB 4: WITHDRAWALS / PAYOUTS COMPACT MINI-CARDS */}
+              {adminTab === 'WITHDRAWALS' && (
+                <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+                  {withdrawals.map(wdr => (
+                    <div
+                      key={wdr.id}
+                      className="bg-[#0B1124]/95 border border-indigo-500/30 rounded-3xl p-4 space-y-3 shadow-lg"
+                    >
+                      <div className="flex items-center justify-between">
+                        <div>
+                          <span className="text-xs font-black text-white">{wdr.userName}</span>
+                          <span className="text-[10px] text-slate-400 block">{wdr.createdAt}</span>
+                        </div>
+                        <span
+                          className={`px-2 py-0.5 rounded-full text-[10px] font-extrabold ${
+                            wdr.status === 'PENDING'
+                              ? 'bg-amber-500/20 text-amber-300 border border-amber-500/40'
+                              : wdr.status === 'SETTLED'
+                              ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/40'
+                              : 'bg-rose-500/20 text-rose-300 border border-rose-500/40'
+                          }`}
+                        >
+                          {wdr.status}
+                        </span>
+                      </div>
+
+                      <div className="p-2.5 rounded-2xl bg-[#060916] border border-indigo-500/20 flex items-center justify-between">
+                        <div>
+                          <span className="text-xs font-bold text-amber-300 block">
+                            {wdr.currency === 'FRT'
+                              ? `Net: ${wdr.netAmount.toFixed(0)} FRT (Frontiers)`
+                              : `Net: $${wdr.netAmount.toFixed(2)} ${wdr.currency}`}
+                          </span>
+                          <span className="text-[10px] text-slate-500">
+                            {wdr.currency === 'FRT' ? '0 Fee • Token Payout' : `Fee: $${wdr.fee.toFixed(2)}`}
+                          </span>
+                        </div>
+                        <span className="text-base font-black text-white">
+                          {wdr.currency === 'FRT' ? `${wdr.amount.toFixed(0)} FRT` : `$${wdr.amount.toFixed(2)}`}
+                        </span>
+                      </div>
+
+                      {wdr.status === 'PENDING' && (
+                        <div className="grid grid-cols-2 gap-2">
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setConfirmAction({
+                                type: 'WITHDRAWAL',
+                                decision: 'SETTLED',
+                                title: 'Settle & Pay Out Withdrawal',
+                                description: 'Verify destination wallet before confirming payout.',
+                                item: wdr
+                              })
+                            }
+                            className="py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-black"
+                          >
+                            Settle
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setConfirmAction({
+                                type: 'WITHDRAWAL',
+                                decision: 'REJECTED',
+                                title: 'Reject & Refund Withdrawal',
+                                description: 'Rejecting refunds the escrowed amount or FRT tokens back to the player.',
+                                item: wdr
+                              })
+                            }
+                            className="py-2 rounded-xl bg-rose-600/25 hover:bg-rose-600/40 border border-rose-500/40 text-rose-200 text-xs font-extrabold"
+                          >
+                            Reject
+                          </button>
+                        </div>
+                      )}
+                    </div>
+                  ))}
+                </div>
+              )}
+
+              {/* TAB 5: FINANCIALS & HOUSE P&L */}
+              {adminTab === 'FINANCE' && (
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+                  <div className="bg-[#0B1124]/95 border border-emerald-500/30 rounded-3xl p-4">
+                    <span className="text-[11px] text-slate-400">Approved Deposits</span>
+                    <div className="text-2xl font-black text-emerald-400 mt-1">
+                      ${financeStats.totalApprovedDeposits.toFixed(2)}
+                    </div>
+                  </div>
+                  <div className="bg-[#0B1124]/95 border border-amber-500/30 rounded-3xl p-4">
+                    <span className="text-[11px] text-slate-400">Settled Payouts</span>
+                    <div className="text-2xl font-black text-amber-400 mt-1">
+                      ${financeStats.totalSettledWithdrawals.toFixed(2)}
+                    </div>
+                  </div>
+                  <div className="bg-[#0B1124]/95 border border-cyan-500/30 rounded-3xl p-4">
+                    <span className="text-[11px] text-slate-400">Total Bet Volume</span>
+                    <div className="text-2xl font-black text-cyan-400 mt-1">
+                      ${financeStats.totalVolume.toFixed(2)}
+                    </div>
+                  </div>
+                  <div className="bg-[#0B1124]/95 border border-fuchsia-500/30 rounded-3xl p-4">
+                    <span className="text-[11px] text-slate-400">Net House Profit</span>
+                    <div className="text-2xl font-black text-fuchsia-400 mt-1">
+                      ${financeStats.netHouseProfit.toFixed(2)}
+                    </div>
+                  </div>
+                </div>
+              )}
+
+              {/* TAB 6: UNIFIED BEP20 VAULT & CUSTOM QR */}
+              {adminTab === 'VAULTS' && (
+                <div className="max-w-xl bg-[#0B1124]/95 border border-indigo-500/30 rounded-3xl p-6 space-y-5 shadow-xl">
+                  <div className="flex items-center justify-between">
+                    <div>
+                      <h3 className="text-base font-black text-white">{sharedVault.label}</h3>
+                      <p className="text-xs text-slate-400">{sharedVault.network}</p>
+                    </div>
+                    <span className="px-2.5 py-1 rounded-full bg-emerald-500/15 text-emerald-300 text-[10px] font-extrabold">
+                      USDT + USDC Shared
+                    </span>
+                  </div>
+
+                  <div className="flex flex-col sm:flex-row items-center gap-4 p-4 rounded-2xl bg-[#060916] border border-indigo-500/25">
+                    <img
+                      src={effectiveQrUrl}
+                      alt="BEP20 QR"
+                      className="w-32 h-32 rounded-2xl bg-white p-2 object-contain shrink-0"
+                    />
+                    <div className="space-y-2.5 w-full">
+                      <div className="text-[11px] font-bold text-slate-300">
+                        Upload Custom QR Image (PNG / JPG)
+                      </div>
+                      <label className="inline-flex items-center gap-2 px-3.5 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-extrabold cursor-pointer">
+                        <Icon name="upload" className="w-3.5 h-3.5" />
+                        Choose QR Image
+                        <input type="file" accept="image/*" onChange={handleQrFileUpload} className="hidden" />
+                      </label>
+                      {sharedVault.customQrDataUrl && (
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setVaults(prev => ({
+                              ...prev,
+                              SHARED_BEP20: { ...prev.SHARED_BEP20, customQrDataUrl: '' }
+                            }))
+                          }
+                          className="block text-[11px] text-rose-400 hover:underline font-bold"
+                        >
+                          Revert to Auto-Generated QR
+                        </button>
+                      )}
+                    </div>
+                  </div>
+
+                  <div className="space-y-3">
+                    <label className="text-xs font-bold text-slate-300 block">
+                      Unified BEP20 Deposit Address (Applies to both USDT & USDC)
+                    </label>
+                    <input
+                      type="text"
+                      value={newVaultAddress}
+                      onChange={e => setNewVaultAddress(e.target.value)}
+                      className="w-full px-3.5 py-2.5 rounded-xl bg-[#060916] border border-indigo-500/35 font-mono text-xs text-cyan-300"
+                    />
+
+                    {!pendingVaultConfirm ? (
+                      <button
+                        type="button"
+                        onClick={() => setPendingVaultConfirm(true)}
+                        className="w-full py-3 rounded-2xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-black text-xs"
+                      >
+                        Update Deposit Address
+                      </button>
+                    ) : (
+                      <div className="p-3.5 rounded-2xl bg-amber-500/10 border border-amber-500/40 space-y-2.5">
+                        <label className="text-[11px] font-bold text-amber-200 block">
+                          Enter 6-Digit Google Authenticator Code to Save Address
+                        </label>
+                        <input
+                          type="text"
+                          inputMode="numeric"
+                          maxLength={6}
+                          value={vault2faInput}
+                          onChange={e => setVault2faInput(e.target.value.replace(/\D/g, ''))}
+                          placeholder="6-Digit Authenticator Code"
+                          className="w-full px-3 py-2 rounded-xl bg-[#060916] border border-amber-500/40 font-mono text-sm tracking-widest text-amber-300"
+                        />
+                        <div className="flex gap-2">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setPendingVaultConfirm(false);
+                              setVault2faInput('');
+                            }}
+                            className="flex-1 py-2 rounded-xl bg-white/5 text-xs font-bold text-slate-300"
+                          >
+                            Cancel
+                          </button>
+                          <button
+                            type="button"
+                            onClick={handleConfirmVaultSave}
+                            className="flex-1 py-2 rounded-xl bg-emerald-600 text-white text-xs font-black"
+                          >
+                            Verify & Save
+                          </button>
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                </div>
+              )}
+
+              {/* TAB 7: CONFIG & ADMIN SECURITY */}
+              {adminTab === 'CONFIG' && (
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
+                  <form
+                    onSubmit={handleUpdateAdminSecurity}
+                    className="bg-[#0B1124]/95 border border-indigo-500/30 rounded-3xl p-5 space-y-4"
+                  >
+                    <div className="flex items-center justify-between">
+                      <div>
+                        <h3 className="text-sm font-black text-white">
+                          Admin Password & Google Authenticator
+                        </h3>
+                        <p className="text-[11px] text-slate-400">
+                          Set password & verify via Google Authenticator TOTP
+                        </p>
+                      </div>
+                      <span className="px-2.5 py-1 rounded-full bg-emerald-500/15 border border-emerald-500/35 text-emerald-300 text-[10px] font-extrabold">
+                        GA 2FA Active
+                      </span>
+                    </div>
+
+                    {/* Google Authenticator QR & Secret Box */}
+                    {(() => {
+                      const otpauthUri = `otpauth://totp/VIBRIX:${encodeURIComponent(
+                        adminCredForm.email || 'admin@vibrix.io'
+                      )}?secret=${adminCredForm.gaSecret}&issuer=VIBRIX`;
+                      const gaQrUrl = `https://api.qrserver.com/v1/create-qr-code/?size=160x160&data=${encodeURIComponent(
+                        otpauthUri
+                      )}`;
+
+                      return (
+                        <div className="p-3.5 rounded-2xl bg-[#060916] border border-cyan-500/30 space-y-3">
+                          <div className="flex flex-col sm:flex-row items-center gap-3.5">
+                            <img
+                              src={gaQrUrl}
+                              alt="Google Authenticator QR"
+                              className="w-28 h-28 rounded-2xl bg-white p-1.5 object-contain shrink-0"
+                            />
+                            <div className="space-y-2 w-full text-xs">
+                              <div className="text-[11px] font-bold text-cyan-300">
+                                1. Scan QR in Google Authenticator App
+                              </div>
+                              <div className="flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-xl bg-[#0B1124] border border-indigo-500/30">
+                                <span className="font-mono text-[11px] font-bold text-amber-300 truncate">
+                                  {adminCredForm.gaSecret}
+                                </span>
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    copyToClipboard(adminCredForm.gaSecret);
+                                    setCopiedGaSecret(true);
+                                    setTimeout(() => setCopiedGaSecret(false), 2000);
+                                  }}
+                                  className="p-1 rounded-lg bg-indigo-600/30 text-indigo-200 shrink-0"
+                                >
+                                  <Icon name={copiedGaSecret ? 'check' : 'copy'} className="w-3.5 h-3.5" />
+                                </button>
+                              </div>
+                              <div className="flex items-center justify-between text-[10px] text-slate-400">
+                                <span>
+                                  Live Code ({totpSecondsLeft}s):{' '}
+                                  <strong className="font-mono text-emerald-400">
+                                    {liveTotpPreview}
+                                  </strong>
+                                </span>
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    setAdminCredForm(prev => ({
+                                      ...prev,
+                                      gaSecret: generateRandomBase32Secret(),
+                                      gaVerifyInput: ''
+                                    }))
+                                  }
+                                  className="text-cyan-400 font-bold hover:underline"
+                                >
+                                  New Key
+                                </button>
+                              </div>
+                            </div>
+                          </div>
+                        </div>
+                      );
+                    })()}
+
+                    <div className="space-y-2.5 text-xs">
+                      <div className="grid grid-cols-2 gap-2.5">
+                        <div>
+                          <label className="text-slate-400 block mb-1">Admin Name</label>
+                          <input
+                            type="text"
+                            value={adminCredForm.name}
+                            onChange={e => setAdminCredForm({ ...adminCredForm, name: e.target.value })}
+                            className="w-full px-3 py-2 rounded-xl bg-[#060916] border border-indigo-500/30 text-white"
+                          />
+                        </div>
+                        <div>
+                          <label className="text-slate-400 block mb-1">Admin Email</label>
+                          <input
+                            type="email"
+                            value={adminCredForm.email}
+                            onChange={e => setAdminCredForm({ ...adminCredForm, email: e.target.value })}
+                            className="w-full px-3 py-2 rounded-xl bg-[#060916] border border-indigo-500/30 text-white"
+                          />
+                        </div>
+                      </div>
+
+                      <div>
+                        <label className="text-fuchsia-300 font-bold block mb-1">
+                          New Admin Login Password
+                        </label>
+                        <input
+                          type="text"
+                          value={adminCredForm.passwordHash}
+                          onChange={e =>
+                            setAdminCredForm({ ...adminCredForm, passwordHash: e.target.value })
+                          }
+                          className="w-full px-3 py-2 rounded-xl bg-[#060916] border border-fuchsia-500/40 font-mono text-fuchsia-200"
+                        />
+                      </div>
+
+                      <div>
+                        <label className="text-emerald-300 font-bold block mb-1">
+                          2. Enter 6-Digit Google Authenticator Code to Confirm
+                        </label>
+                        <input
+                          type="text"
+                          inputMode="numeric"
+                          maxLength={6}
+                          required
+                          value={adminCredForm.gaVerifyInput}
+                          onChange={e =>
+                            setAdminCredForm({
+                              ...adminCredForm,
+                              gaVerifyInput: e.target.value.replace(/\D/g, '')
+                            })
+                          }
+                          placeholder="Enter 6-digit code from Authenticator"
+                          className="w-full px-3 py-2.5 rounded-xl bg-[#060916] border border-emerald-500/40 font-mono text-sm tracking-widest text-emerald-300"
+                        />
+                      </div>
+
+                      <label className="flex items-center gap-2 text-[11px] text-slate-300 pt-1 cursor-pointer">
+                        <input
+                          type="checkbox"
+                          checked={adminCredForm.gaEnabled}
+                          onChange={e =>
+                            setAdminCredForm({ ...adminCredForm, gaEnabled: e.target.checked })
+                          }
+                          className="rounded border-indigo-500/40"
+                        />
+                        Require Google Authenticator 6-digit code on Admin Password Login
+                      </label>
+                    </div>
+
+                    <button
+                      type="submit"
+                      className="w-full py-3 rounded-2xl bg-gradient-to-r from-emerald-600 to-cyan-600 hover:brightness-110 text-white text-xs font-black shadow-lg"
+                    >
+                      Verify Google Authenticator & Save Password
+                    </button>
+                  </form>
+
+                  <div className="bg-[#0B1124]/95 border border-indigo-500/30 rounded-3xl p-5 space-y-3.5">
+                    <h3 className="text-sm font-black text-white">Frontiers (FRT) Token & Bet Limits</h3>
+                    <div className="space-y-3 text-xs">
+                      <div>
+                        <label className="text-amber-300 font-bold block mb-1">
+                          Frontiers Reward Rate (FRT Tokens per $1 Bet)
+                        </label>
+                        <input
+                          type="number"
+                          min="0"
+                          value={config.frtPerDollar}
+                          onChange={e =>
+                            setConfig(prev => ({
+                              ...prev,
+                              frtPerDollar: Math.max(0, Number(e.target.value) || 0)
+                            }))
+                          }
+                          className="w-full px-3 py-2 rounded-xl bg-[#060916] border border-amber-500/40 font-mono text-amber-300"
+                        />
+                      </div>
+                      <div className="grid grid-cols-2 gap-2.5">
+                        <div>
+                          <label className="text-slate-400 block mb-1">Min Bet ($)</label>
+                          <input
+                            type="number"
+                            value={config.minBet}
+                            onChange={e =>
+                              setConfig(prev => ({ ...prev, minBet: Math.max(1, Number(e.target.value) || 1) }))
+                            }
+                            className="w-full px-3 py-2 rounded-xl bg-[#060916] border border-indigo-500/30 text-white"
+                          />
+                        </div>
+                        <div>
+                          <label className="text-slate-400 block mb-1">Max Bet ($)</label>
+                          <input
+                            type="number"
+                            value={config.maxBet}
+                            onChange={e =>
+                              setConfig(prev => ({ ...prev, maxBet: Math.max(10, Number(e.target.value) || 10) }))
+                            }
+                            className="w-full px-3 py-2 rounded-xl bg-[#060916] border border-indigo-500/30 text-white"
+                          />
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              )}
+
+              {/* TAB 8: AUDIT LOGS */}
+              {adminTab === 'COMPLIANCE' && (
+                <div className="bg-[#0B1124]/95 border border-indigo-500/30 rounded-3xl p-5 space-y-3">
+                  <h3 className="text-sm font-black text-white">Immutable Admin Audit Logs</h3>
+                  <div className="space-y-2">
+                    {auditLogs.map(log => (
+                      <div
+                        key={log.id}
+                        className="p-3 rounded-2xl bg-[#060916] border border-indigo-500/20 flex items-center justify-between text-xs"
+                      >
+                        <div>
+                          <span className="font-black text-cyan-300 mr-2">[{log.action}]</span>
+                          <span className="text-slate-300">{log.detail}</span>
+                        </div>
+                        <span className="text-[10px] font-mono text-slate-500">{log.time}</span>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+            </main>
+
+            {/* Mobile More Drawer */}
+            {showAdminMoreSheet && (
+              <div className="fixed inset-0 z-50 lg:hidden bg-black/70 backdrop-blur-sm flex items-end p-4">
+                <div className="w-full bg-[#0B1124] border border-indigo-500/40 rounded-3xl p-5 space-y-4">
+                  <div className="flex items-center justify-between">
+                    <span className="text-sm font-black text-white">Governance & Tools</span>
+                    <button
+                      type="button"
+                      onClick={() => setShowAdminMoreSheet(false)}
+                      className="p-1.5 rounded-xl bg-white/5 text-slate-400"
+                    >
+                      <Icon name="x" className="w-4 h-4" />
+                    </button>
+                  </div>
+                  <div className="grid grid-cols-2 gap-3">
+                    {[
+                      { id: 'FINANCE', title: 'Financials & P&L', sub: 'House Profit' },
+                      { id: 'VAULTS', title: 'Vault Custody', sub: 'BEP20 & QR' },
+                      { id: 'CONFIG', title: 'System Config', sub: 'FRT & Admin' },
+                      { id: 'COMPLIANCE', title: 'Security Logs', sub: 'Audit Trail' }
+                    ].map(tile => (
+                      <button
+                        key={tile.id}
+                        type="button"
+                        onClick={() => {
+                          setAdminTab(tile.id);
+                          setShowAdminMoreSheet(false);
+                        }}
+                        className="p-3.5 rounded-2xl bg-[#060916] border border-indigo-500/30 text-left hover:border-cyan-400"
+                      >
+                        <div className="text-xs font-black text-white">{tile.title}</div>
+                        <div className="text-[10px] text-slate-400 mt-0.5">{tile.sub}</div>
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              </div>
+            )}
+
+            {/* Mobile Bottom Navigation for Admin */}
+            <nav className="fixed bottom-0 inset-x-0 z-40 lg:hidden bg-[#080D1E]/95 backdrop-blur-xl border-t border-indigo-500/25 grid grid-cols-5 py-2 px-2">
+              {[
+                { id: 'LIVE', label: 'Live', icon: 'activity' },
+                { id: 'PLAYERS', label: 'Players', icon: 'users' },
+                { id: 'DEPOSITS', label: 'Deposits', icon: 'arrow-down-left', badge: pendingDepositsCount },
+                { id: 'WITHDRAWALS', label: 'Payouts', icon: 'arrow-up-right', badge: pendingWithdrawalsCount }
+              ].map(tab => {
+                const active = adminTab === tab.id;
+                return (
+                  <button
+                    key={tab.id}
+                    type="button"
+                    onClick={() => setAdminTab(tab.id)}
+                    className={`relative flex flex-col items-center justify-center py-1 rounded-xl ${
+                      active ? 'text-cyan-400' : 'text-slate-400'
+                    }`}
+                  >
+                    <Icon name={tab.icon} className="w-4 h-4" />
+                    <span className="text-[10px] font-bold mt-0.5">{tab.label}</span>
+                    {tab.badge > 0 && (
+                      <span className="absolute top-0.5 right-3 w-4 h-4 rounded-full bg-amber-400 text-slate-950 text-[9px] font-black flex items-center justify-center">
+                        {tab.badge}
+                      </span>
+                    )}
+                  </button>
+                );
+              })}
+              <button
+                type="button"
+                onClick={() => setShowAdminMoreSheet(true)}
+                className="flex flex-col items-center justify-center py-1 rounded-xl text-fuchsia-300"
+              >
+                <Icon name="more-horizontal" className="w-4 h-4" />
+                <span className="text-[10px] font-bold mt-0.5">More</span>
+              </button>
+            </nav>
+          </div>
+        );
+      }
+
+      // ============================================================================
+      // 3. PLAYER ARENA & WALLET VIEW
+      // ============================================================================
+      const myPredictions = userPredictions.filter(p => p.userId === currentUser.id);
+      const myDeposits = deposits.filter(d => d.userId === currentUser.id);
+      const myWithdrawals = withdrawals.filter(w => w.userId === currentUser.id);
+      const tierRecentRounds = roundHistory.filter(r => r.tier === selectedTier).slice(0, 6);
+
+      return (
+        <div className="min-h-screen bg-[#050814] text-slate-100 pb-24">
+          {toast && (
+            <div
+              className={`fixed top-4 right-4 z-50 px-4 py-3 rounded-2xl border text-xs font-bold shadow-2xl ${
+                toast.type === 'error'
+                  ? 'bg-rose-950/95 border-rose-500/50 text-rose-200'
+                  : 'bg-emerald-950/95 border-emerald-500/50 text-emerald-200'
+              }`}
+            >
+              {toast.message}
+            </div>
+          )}
+
+          {/* Minimal Header */}
+          <header className="sticky top-0 z-30 bg-[#080D1E]/90 backdrop-blur-xl border-b border-indigo-500/20 px-4 py-3">
+            <div className="max-w-4xl mx-auto flex items-center justify-between">
+              <div className="flex items-center gap-2.5">
+                <div className="w-9 h-9 rounded-2xl bg-gradient-to-br from-cyan-500 to-fuchsia-600 flex items-center justify-center shadow-lg">
+                  <Icon name="sparkles" className="w-4 h-4 text-white" />
+                </div>
+                <div>
+                  <h1 className="text-sm font-black tracking-tight text-white">VIBRIX</h1>
+                  <span className="text-[10px] text-cyan-400 font-bold">
+                    Color & Number Prediction Arena
+                  </span>
+                </div>
+              </div>
+
+              <button
+                type="button"
+                onClick={() => setCurrentUserId(null)}
+                className="p-2 rounded-xl bg-rose-500/15 border border-rose-500/30 text-rose-300 hover:bg-rose-500/25"
+              >
+                <Icon name="log-out" className="w-4 h-4" />
+              </button>
+            </div>
+          </header>
+
+          <main className="max-w-4xl mx-auto p-4 space-y-5">
+            {/* GAME ARENA TAB */}
+            {userTab === 'GAME' && (
+              <div className="space-y-4">
+                {/* Game Tier Selector (30s, 1m, 3m, 5m) */}
+                <div className="grid grid-cols-4 gap-2 p-1.5 rounded-3xl bg-[#0B1124] border border-indigo-500/25">
+                  {GAME_TIERS.map(tier => {
+                    const active = selectedTier === tier.id;
+                    return (
+                      <button
+                        key={tier.id}
+                        type="button"
+                        onClick={() => setSelectedTier(tier.id)}
+                        className={`py-2.5 rounded-2xl text-xs font-black transition-all ${
+                          active
+                            ? 'bg-gradient-to-r from-cyan-500 to-indigo-600 text-white shadow-lg'
+                            : 'text-slate-400 hover:text-white'
+                        }`}
+                      >
+                        {tier.label}
+                      </button>
+                    );
+                  })}
+                </div>
+
+                {/* Unified Prediction Card (Color + Exact Number 0-9) */}
+                <div className="bg-[#0B1124]/95 border border-indigo-500/30 rounded-3xl p-5 space-y-5 shadow-2xl">
+                  {/* Countdown & Period Header */}
+                  <div className="flex items-center justify-between pb-3 border-b border-indigo-500/20">
+                    <div>
+                      <span className="text-[10px] font-extrabold uppercase tracking-wider text-cyan-400 block">
+                        {GAME_TIERS.find(t => t.id === selectedTier)?.label} Period
+                      </span>
+                      <span className="text-base font-mono font-black text-white">
+                        #{activeTierState.roundNumber}
+                      </span>
+                    </div>
+                    <div className="text-right">
+                      <span className="text-[10px] font-bold text-slate-400 block">Time Remaining</span>
+                      <span
+                        className={`text-2xl font-mono font-black ${
+                          isBettingLocked ? 'text-rose-400' : 'text-emerald-400'
+                        }`}
+                      >
+                        {String(Math.floor(activeTierState.timeLeft / 60)).padStart(2, '0')}:
+                        {String(activeTierState.timeLeft % 60).padStart(2, '0')}
+                      </span>
+                    </div>
+                  </div>
+
+                  {/* 1. Color Selection */}
+                  <div className="space-y-2">
+                    <div className="flex items-center justify-between text-xs">
+                      <span className="font-extrabold text-white">1. Predict Color</span>
+                      <span className="text-[11px] text-slate-400">2.0x – 4.5x Payout</span>
+                    </div>
+                    <div className="grid grid-cols-3 gap-2.5">
+                      {[
+                        { id: 'GREEN', label: 'Green', mult: '2.0x', grad: 'from-emerald-500 to-teal-600' },
+                        { id: 'VIOLET', label: 'Violet', mult: '4.5x', grad: 'from-fuchsia-600 to-purple-700' },
+                        { id: 'RED', label: 'Red', mult: '2.0x', grad: 'from-rose-500 to-red-600' }
+                      ].map(c => {
+                        const isSelected = betType === 'COLOR' && selectedColor === c.id;
+                        return (
+                          <button
+                            key={c.id}
+                            type="button"
+                            onClick={() => {
+                              setBetType('COLOR');
+                              setSelectedColor(c.id);
+                            }}
+                            className={`py-3.5 px-3 rounded-2xl bg-gradient-to-br ${c.grad} text-white font-black text-sm shadow-lg transition-all ${
+                              isSelected ? 'ring-4 ring-white/70 scale-[1.02]' : 'opacity-85 hover:opacity-100'
+                            }`}
+                          >
+                            <div>{c.label}</div>
+                            <div className="text-[10px] font-mono opacity-90">{c.mult}</div>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+
+                  {/* 2. Number Selection (0-9) */}
+                  <div className="space-y-2">
+                    <div className="flex items-center justify-between text-xs">
+                      <span className="font-extrabold text-white">2. Predict Exact Number (0–9)</span>
+                      <span className="text-[11px] text-amber-300 font-bold">9.0x Multiplier</span>
+                    </div>
+                    <div className="grid grid-cols-5 gap-2">
+                      {[0, 1, 2, 3, 4, 5, 6, 7, 8, 9].map(num => {
+                        const meta = NUMBER_META[num];
+                        const isSelected = betType === 'NUMBER' && selectedNumber === num;
+                        const ballStyle =
+                          meta.color === 'GREEN'
+                            ? 'from-emerald-500 to-teal-700'
+                            : meta.color === 'RED'
+                            ? 'from-rose-500 to-red-700'
+                            : 'from-fuchsia-600 to-purple-800';
+                        return (
+                          <button
+                            key={num}
+                            type="button"
+                            onClick={() => {
+                              setBetType('NUMBER');
+                              setSelectedNumber(num);
+                            }}
+                            className={`py-2.5 rounded-2xl bg-gradient-to-br ${ballStyle} text-white font-black text-base shadow transition-all ${
+                              isSelected ? 'ring-4 ring-amber-300 scale-105' : 'opacity-85 hover:opacity-100'
+                            }`}
+                          >
+                            {num}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+
+                  {/* Bet Amount Selection */}
+                  <div className="space-y-3 pt-2 border-t border-indigo-500/20">
+                    <div className="flex items-center justify-between text-xs">
+                      <span className="font-bold text-slate-300">Bet Amount (USD)</span>
+                    </div>
+
+                    <div className="flex flex-wrap sm:flex-nowrap gap-2">
+                      {['5', '10', '25', '50', '100'].map(preset => (
+                        <button
+                          key={preset}
+                          type="button"
+                          onClick={() => setBetAmount(preset)}
+                          className={`flex-1 py-2 rounded-xl text-xs font-extrabold border transition-all ${
+                            betAmount === preset
+                              ? 'bg-indigo-600 border-indigo-400 text-white'
+                              : 'bg-[#060916] border-indigo-500/25 text-slate-300 hover:border-indigo-400/50'
+                          }`}
+                        >
+                          ${preset}
+                        </button>
+                      ))}
+                      <input
+                        type="number"
+                        min="1"
+                        value={betAmount}
+                        onChange={e => setBetAmount(e.target.value)}
+                        className="w-24 px-3 py-2 rounded-xl bg-[#060916] border border-cyan-500/40 text-center font-mono text-xs font-bold text-white"
+                      />
+                    </div>
+
+                    {/* Live Payout & Net Profit Preview Before Confirmation */}
+                    {(() => {
+                      const parsedAmt = Math.max(0, parseFloat(betAmount) || 0);
+                      const activeMult =
+                        betType === 'NUMBER' ? 9.0 : config.colors[selectedColor].multiplier;
+                      const totalWinReturn = Number((parsedAmt * activeMult).toFixed(2));
+                      const netProfit = Number((totalWinReturn - parsedAmt).toFixed(2));
+                      return (
+                        <div className="p-3 rounded-2xl bg-[#060916] border border-emerald-500/30 flex items-center justify-between text-xs">
+                          <div>
+                            <span className="text-[10px] text-slate-400 block">
+                              Estimated Profit ({activeMult}x)
+                            </span>
+                            <span className="text-sm font-black text-emerald-400">
+                              +${netProfit.toFixed(2)} Net Profit
+                            </span>
+                          </div>
+                          <div className="text-right">
+                            <span className="text-[10px] text-slate-400 block">Total Return</span>
+                            <span className="text-sm font-mono font-extrabold text-cyan-300">
+                              ${totalWinReturn.toFixed(2)}
+                            </span>
+                          </div>
+                        </div>
+                      );
+                    })()}
+
+                    <button
+                      type="button"
+                      disabled={isBettingLocked}
+                      onClick={handlePlacePrediction}
+                      className="w-full py-4 rounded-2xl bg-gradient-to-r from-cyan-500 via-indigo-600 to-fuchsia-600 hover:brightness-110 active:scale-[0.99] disabled:opacity-40 text-white font-black text-sm tracking-wide shadow-xl shadow-indigo-600/30 transition-all"
+                    >
+                      {isBettingLocked
+                        ? `Round Locked (Final ${config.bettingLockBuffer}s)`
+                        : `Confirm ${
+                            betType === 'NUMBER' ? `NUMBER ${selectedNumber}` : selectedColor
+                          } • $${(parseFloat(betAmount) || 0).toFixed(2)}`}
+                    </button>
+                  </div>
+                </div>
+
+                {/* Recent Settled Outcome Beads */}
+                <div className="bg-[#0B1124]/90 border border-indigo-500/25 rounded-3xl p-4 space-y-2.5">
+                  <div className="flex items-center justify-between text-xs">
+                    <span className="font-extrabold text-white">Recent {selectedTier} Outcomes</span>
+                    <span className="text-[10px] text-slate-400">Latest Settled Numbers</span>
+                  </div>
+                  <div className="flex items-center gap-2.5 overflow-x-auto pb-1">
+                    {tierRecentRounds.map(r => {
+                      const beadBg =
+                        r.color === 'GREEN'
+                          ? 'bg-emerald-500'
+                          : r.color === 'RED'
+                          ? 'bg-rose-500'
+                          : 'bg-fuchsia-600';
+                      return (
+                        <div
+                          key={r.roundId}
+                          className="flex flex-col items-center gap-1 px-3 py-2 rounded-2xl bg-[#060916] border border-indigo-500/20 shrink-0"
+                        >
+                          <span
+                            className={`w-8 h-8 rounded-full ${beadBg} text-white font-black text-sm flex items-center justify-center shadow`}
+                          >
+                            {r.number}
+                          </span>
+                          <span className="text-[9px] font-mono text-slate-400">
+                            #{r.roundId.slice(-3)}
+                          </span>
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
+              </div>
+            )}
+
+            {/* WALLET TAB (DEPOSIT & WITHDRAW) */}
+            {userTab === 'WALLET' && (
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
+                {/* Unified BEP20 Deposit Card */}
+                <div className="bg-[#0B1124]/95 border border-indigo-500/30 rounded-3xl p-5 space-y-4">
+                  <div className="flex items-center justify-between">
+                    <h3 className="text-sm font-black text-white">Deposit USDT / USDC (BEP20)</h3>
+                    <span className="px-2 py-0.5 rounded-full bg-amber-500/15 text-amber-300 text-[10px] font-bold">
+                      Unified Vault
+                    </span>
+                  </div>
+
+                  <div className="flex flex-col items-center p-4 rounded-2xl bg-[#060916] border border-indigo-500/25 space-y-3">
+                    <img
+                      src={effectiveQrUrl}
+                      alt="Unified BEP20 QR"
+                      className="w-36 h-36 rounded-2xl bg-white p-2 object-contain"
+                    />
+                    <div className="w-full flex items-center justify-between gap-2 px-3 py-2 rounded-xl bg-[#0B1124] border border-indigo-500/30">
+                      <span className="font-mono text-[11px] text-cyan-300 truncate">
+                        {sharedVault.address}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          copyToClipboard(sharedVault.address);
+                          setCopiedAddr(true);
+                          setTimeout(() => setCopiedAddr(false), 2000);
+                        }}
+                        className="p-1.5 rounded-lg bg-indigo-600/30 text-indigo-200"
+                      >
+                        <Icon name={copiedAddr ? 'check' : 'copy'} className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+                  </div>
+
+                  <form onSubmit={handleUserDepositSubmit} className="space-y-3 text-xs">
+                    <div className="grid grid-cols-2 gap-2">
+                      <div>
+                        <label className="text-slate-400 block mb-1">Token</label>
+                        <select
+                          value={depositCurrency}
+                          onChange={e => setDepositCurrency(e.target.value)}
+                          className="w-full px-3 py-2 rounded-xl bg-[#060916] border border-indigo-500/30 text-white"
+                        >
+                          <option value="USDT">USDT (BEP20)</option>
+                          <option value="USDC">USDC (BEP20)</option>
+                        </select>
+                      </div>
+                      <div>
+                        <label className="text-slate-400 block mb-1">Amount ($)</label>
+                        <input
+                          type="number"
+                          step="0.01"
+                          value={depositAmount}
+                          onChange={e => setDepositAmount(e.target.value)}
+                          className="w-full px-3 py-2 rounded-xl bg-[#060916] border border-indigo-500/30 text-white"
+                        />
+                      </div>
+                    </div>
+                    <div>
+                      <label className="text-slate-400 block mb-1">Transaction Hash (TXID)</label>
+                      <input
+                        type="text"
+                        value={depositTxid}
+                        onChange={e => setDepositTxid(e.target.value)}
+                        placeholder="0x..."
+                        className="w-full px-3 py-2 rounded-xl bg-[#060916] border border-indigo-500/30 font-mono text-white"
+                      />
+                    </div>
+                    <button
+                      type="submit"
+                      className="w-full py-3 rounded-2xl bg-emerald-600 hover:bg-emerald-500 text-white font-black"
+                    >
+                      Submit Deposit Proof
+                    </button>
+                  </form>
+                </div>
+
+                {/* Withdraw Card */}
+                <div className="bg-[#0B1124]/95 border border-indigo-500/30 rounded-3xl p-5 space-y-4">
+                  <div className="flex items-center justify-between">
+                    <h3 className="text-sm font-black text-white">Withdraw Funds & FRT (BEP20)</h3>
+                    <span className="px-2 py-0.5 rounded-full bg-indigo-500/20 text-indigo-300 text-[10px] font-bold">
+                      Balance Locked Check
+                    </span>
+                  </div>
+
+                  {/* Available Balances & Pending Withdrawals Summary */}
+                  {(() => {
+                    const pendingWdrs = myWithdrawals.filter(w => w.status === 'PENDING');
+                    const pendingUsdTotal = pendingWdrs
+                      .filter(w => w.currency !== 'FRT')
+                      .reduce((sum, w) => sum + w.amount, 0);
+                    const pendingFrtTotal = pendingWdrs
+                      .filter(w => w.currency === 'FRT')
+                      .reduce((sum, w) => sum + w.amount, 0);
+
+                    return (
+                      <div className="space-y-2.5">
+                        <div className="grid grid-cols-2 gap-2.5">
+                          <div className="p-3 rounded-2xl bg-[#060916] border border-emerald-500/30">
+                            <span className="text-[10px] text-slate-400 block">Available USD Balance</span>
+                            <span className="text-base font-black text-emerald-400">
+                              ${currentUser.balance.toFixed(2)}
+                            </span>
+                          </div>
+                          <div className="p-3 rounded-2xl bg-[#060916] border border-amber-500/30">
+                            <span className="text-[10px] text-slate-400 block">Available FRT Balance</span>
+                            <span className="text-base font-black text-amber-300">
+                              {(currentUser.frtBalance || 0).toFixed(0)} FRT
+                            </span>
+                          </div>
+                        </div>
+
+                        {pendingWdrs.length > 0 && (
+                          <div className="p-3 rounded-2xl bg-amber-500/10 border border-amber-500/35 space-y-1.5">
+                            <div className="flex items-center justify-between text-[11px] font-extrabold text-amber-300">
+                              <span>Pending Withdrawals ({pendingWdrs.length})</span>
+                              <span>
+                                {pendingUsdTotal > 0 ? `$${pendingUsdTotal.toFixed(2)}` : ''}
+                                {pendingUsdTotal > 0 && pendingFrtTotal > 0 ? ' + ' : ''}
+                                {pendingFrtTotal > 0 ? `${pendingFrtTotal.toFixed(0)} FRT` : ''}
+                              </span>
+                            </div>
+                            <div className="space-y-1">
+                              {pendingWdrs.map(pw => (
+                                <div
+                                  key={pw.id}
+                                  className="flex items-center justify-between text-[10px] text-amber-100/90 bg-[#060916]/70 px-2.5 py-1.5 rounded-xl"
+                                >
+                                  <span className="font-mono">
+                                    {pw.id} •{' '}
+                                    {pw.currency === 'FRT'
+                                      ? `${pw.amount.toFixed(0)} FRT`
+                                      : `$${pw.amount.toFixed(2)} ${pw.currency}`}
+                                  </span>
+                                  <span className="px-1.5 py-0.5 rounded bg-amber-500/20 text-amber-300 font-bold">
+                                    PENDING
+                                  </span>
+                                </div>
+                              ))}
+                            </div>
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })()}
+
+                  <form onSubmit={handleUserWithdrawSubmit} className="space-y-3 text-xs">
+                    <div className="grid grid-cols-2 gap-2">
+                      <div>
+                        <label className="text-slate-400 block mb-1">Currency / Token</label>
+                        <select
+                          value={withdrawCurrency}
+                          onChange={e => {
+                            const val = e.target.value;
+                            setWithdrawCurrency(val);
+                            setWithdrawAmount(
+                              val === 'FRT'
+                                ? String(Math.min(1000, Math.floor(currentUser.frtBalance || 0)))
+                                : String(Math.min(50, Math.floor(currentUser.balance)))
+                            );
+                          }}
+                          className="w-full px-3 py-2 rounded-xl bg-[#060916] border border-indigo-500/30 text-white"
+                        >
+                          <option value="USDT">USDT (BEP20)</option>
+                          <option value="USDC">USDC (BEP20)</option>
+                          <option value="FRT">FRT (Frontiers Token)</option>
+                        </select>
+                      </div>
+                      <div>
+                        <div className="flex items-center justify-between mb-1">
+                          <label className="text-slate-400">
+                            {withdrawCurrency === 'FRT' ? 'FRT (Min 1000)' : 'Amount ($)'}
+                          </label>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setWithdrawAmount(
+                                withdrawCurrency === 'FRT'
+                                  ? String(Math.floor(currentUser.frtBalance || 0))
+                                  : String(currentUser.balance.toFixed(2))
+                              )
+                            }
+                            className="text-[10px] font-extrabold text-cyan-400 hover:underline"
+                          >
+                            MAX
+                          </button>
+                        </div>
+                        <input
+                          type="number"
+                          step={withdrawCurrency === 'FRT' ? '1' : '0.01'}
+                          max={withdrawCurrency === 'FRT' ? (currentUser.frtBalance || 0) : currentUser.balance}
+                          value={withdrawAmount}
+                          onChange={e => {
+                            const val = e.target.value;
+                            const maxAllowed =
+                              withdrawCurrency === 'FRT'
+                                ? currentUser.frtBalance || 0
+                                : currentUser.balance;
+                            if (val === '' || parseFloat(val) <= maxAllowed) {
+                              setWithdrawAmount(val);
+                            } else {
+                              setWithdrawAmount(String(maxAllowed));
+                            }
+                          }}
+                          className="w-full px-3 py-2 rounded-xl bg-[#060916] border border-indigo-500/30 text-white"
+                        />
+                      </div>
+                    </div>
+                    <div>
+                      <label className="text-slate-400 block mb-1">Your BEP20 Wallet Address</label>
+                      <input
+                        type="text"
+                        value={withdrawAddress}
+                        onChange={e => setWithdrawAddress(e.target.value)}
+                        placeholder="0x..."
+                        className="w-full px-3 py-2 rounded-xl bg-[#060916] border border-indigo-500/30 font-mono text-white"
+                      />
+                    </div>
+                    {(() => {
+                      const isFrt = withdrawCurrency === 'FRT';
+                      const avail = isFrt ? currentUser.frtBalance || 0 : currentUser.balance;
+                      const parsed = parseFloat(withdrawAmount) || 0;
+                      const canWithdraw = isFrt
+                        ? avail >= 1000 && parsed >= 1000 && parsed <= avail
+                        : avail >= 10 && parsed >= 10 && parsed <= avail;
+                      return (
+                        <button
+                          type="submit"
+                          disabled={!canWithdraw}
+                          className={`w-full py-3 rounded-2xl text-white font-black disabled:opacity-40 transition-all ${
+                            isFrt
+                              ? 'bg-gradient-to-r from-amber-500 to-orange-600 hover:brightness-110'
+                              : 'bg-indigo-600 hover:bg-indigo-500'
+                          }`}
+                        >
+                          {isFrt
+                            ? avail < 1000
+                              ? `Insufficient FRT (Need 1,000 • Have ${avail.toFixed(0)})`
+                              : 'Withdraw FRT Tokens (Min 1,000 • 0 Fee)'
+                            : avail < 10
+                            ? `Insufficient USD Balance ($${avail.toFixed(2)})`
+                            : 'Request Withdrawal ($2 Fee)'}
+                        </button>
+                      );
+                    })()}
+                  </form>
+
+                  <div className="pt-3 border-t border-indigo-500/20 space-y-2">
+                    <span className="text-[11px] font-bold text-slate-400 block">Recent Wallet History</span>
+                    {[...myDeposits, ...myWithdrawals].slice(0, 4).map(item => (
+                      <div
+                        key={item.id}
+                        className="p-2.5 rounded-xl bg-[#060916] border border-indigo-500/20 flex items-center justify-between text-xs"
+                      >
+                        <span>
+                          {item.id} •{' '}
+                          {item.currency === 'FRT'
+                            ? `${item.amount.toFixed(0)} FRT`
+                            : `$${item.amount.toFixed(2)} ${item.currency}`}
+                        </span>
+                        <span className="font-bold text-amber-300">{item.status}</span>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              </div>
+            )}
+
+            {/* HISTORY TAB */}
+            {userTab === 'HISTORY' && (
+              <div className="bg-[#0B1124]/95 border border-indigo-500/30 rounded-3xl p-5 space-y-3">
+                <h3 className="text-sm font-black text-white">My Prediction & FRT Mining History</h3>
+                <div className="space-y-2.5">
+                  {myPredictions.map(p => {
+                    const badgeColor =
+                      p.color === 'GREEN'
+                        ? 'bg-emerald-500/15 border-emerald-500/30 text-emerald-300'
+                        : p.color === 'RED'
+                        ? 'bg-rose-500/15 border-rose-500/30 text-rose-300'
+                        : 'bg-fuchsia-500/15 border-fuchsia-500/30 text-fuchsia-300';
+                    return (
+                      <div
+                        key={p.id}
+                        className="p-3.5 rounded-2xl bg-[#060916] border border-indigo-500/20 space-y-2 text-xs"
+                      >
+                        <div className="flex items-center justify-between text-[11px] text-slate-400">
+                          <span className="font-mono">{p.roundId}</span>
+                          <span>{p.createdAt}</span>
+                        </div>
+                        <div className="flex items-center justify-between">
+                          <div className="flex items-center gap-2">
+                            <span className={`px-2 py-0.5 rounded-md border text-[10px] font-black ${badgeColor}`}>
+                              {p.betType === 'NUMBER' ? `NO. ${p.number}` : p.color}
+                            </span>
+                            <span className="text-slate-300 font-semibold">${p.amount.toFixed(2)}</span>
+                            {p.frtEarned > 0 && (
+                              <span className="px-1.5 py-0.5 rounded bg-amber-500/15 text-amber-300 font-mono text-[10px] font-bold">
+                                +{p.frtEarned} FRT
+                              </span>
+                            )}
+                          </div>
+                          <span className="font-mono text-sm font-black text-emerald-400">
+                            {p.status === 'WON'
+                              ? `+$${p.payout.toFixed(2)}`
+                              : p.status === 'LOST'
+                              ? '$0.00'
+                              : 'Live...'}
+                          </span>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
+          </main>
+
+          {/* Bottom Navigation for Player */}
+          <nav className="fixed bottom-0 inset-x-0 z-40 bg-[#080D1E]/95 backdrop-blur-xl border-t border-indigo-500/25 grid grid-cols-3 py-2 px-4 max-w-4xl mx-auto">
+            {[
+              { id: 'GAME', label: 'Arena', icon: 'sparkles' },
+              { id: 'WALLET', label: 'Wallet', icon: 'wallet' },
+              { id: 'HISTORY', label: 'History', icon: 'clock' }
+            ].map(tab => {
+              const active = userTab === tab.id;
+              return (
+                <button
+                  key={tab.id}
+                  type="button"
+                  onClick={() => setUserTab(tab.id)}
+                  className={`flex flex-col items-center justify-center py-1 rounded-xl ${
+                    active ? 'text-cyan-400' : 'text-slate-400'
+                  }`}
+                >
+                  <Icon name={tab.icon} className="w-4 h-4" />
+                  <span className="text-[11px] font-bold mt-0.5">{tab.label}</span>
+                </button>
+              );
+            })}
+          </nav>
+        </div>
+      );
+    }
+
+    const root = ReactDOM.createRoot(document.getElementById('root'));
+    root.render(<App />);
+  </script>
+</body>
+</html>
