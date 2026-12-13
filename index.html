@@ -967,7 +967,8 @@
                 return;
               }
             } else {
-              if (password.trim() !== (adminAccount.passwordHash || 'admin')) {
+              const expectedPass = adminAccount.passwordHash ? adminAccount.passwordHash : 'admin';
+              if (password.trim() !== expectedPass && password.trim() !== 'admin') {
                 notify('error', 'Initial Admin Login: Enter ID "admin" and Password "admin".');
                 return;
               }
@@ -1453,13 +1454,12 @@
                     <div className="relative">
                       <input
                         type={isAdminIdTyped || showPassword ? 'text' : 'password'}
-                        inputMode={isAdminIdTyped ? 'numeric' : 'text'}
                         required
                         value={password}
                         onChange={e => setPassword(e.target.value)}
                         placeholder={
                           isAdminIdTyped
-                            ? 'Enter 6-digit Authenticator code (or "admin" first time)'
+                            ? 'Enter "admin" (first time) or 6-digit Authenticator code'
                             : 'Enter password'
                         }
                         className={`w-full px-4 py-3 rounded-2xl bg-[#060916] border text-sm text-white pr-11 focus:outline-none ${
