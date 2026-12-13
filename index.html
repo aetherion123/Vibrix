@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="en" class="dark">
+<html lang="en" class="blue">
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
@@ -377,6 +377,26 @@
       });
       const [copiedGaSecret, setCopiedGaSecret] = useState(false);
       const [copiedWdrId, setCopiedWdrId] = useState(null);
+
+      // Admin Deposit Edit State
+      const [editingDepositId, setEditingDepositId] = useState(null);
+      const [editDepositForm, setEditDepositForm] = useState({
+        currency: 'USDT',
+        amount: '0',
+        txid: '',
+        status: 'PENDING'
+      });
+
+      // Admin Withdrawal Edit State
+      const [editingWithdrawalId, setEditingWithdrawalId] = useState(null);
+      const [editWithdrawalForm, setEditWithdrawalForm] = useState({
+        currency: 'USDT',
+        amount: '0',
+        fee: '0',
+        destinationAddress: '',
+        status: 'PENDING',
+        txHash: ''
+      });
 
       // Ledger & Custody States
       const [vaults, setVaults] = useState(INITIAL_VAULTS);
@@ -1246,6 +1266,85 @@
         notify('success', `Deposit ${deposit.id} marked as ${decision}.`);
       };
 
+      // Admin Deposit Full Edit Handlers (Works on ANY status: PENDING, APPROVED, REJECTED)
+      const startEditDeposit = (dep) => {
+        setEditingDepositId(dep.id);
+        setEditDepositForm({
+          currency: dep.currency,
+          amount: String(dep.amount),
+          txid: dep.txid || '',
+          status: dep.status
+        });
+      };
+
+      const handleSaveEditedDeposit = (originalDep) => {
+        const parsedAmt = parseFloat(editDepositForm.amount);
+        if (isNaN(parsedAmt) || parsedAmt <= 0) {
+          notify('error', 'Enter a valid deposit amount greater than 0.');
+          return;
+        }
+        if (!editDepositForm.txid.trim()) {
+          notify('error', 'Transaction Hash (TXID) cannot be empty.');
+          return;
+        }
+
+        const newCurrency = editDepositForm.currency;
+        const newStatus = editDepositForm.status;
+        const cleanTxid = editDepositForm.txid.trim();
+
+        // Adjust player's balance accurately when amount or status changes
+        setUsers(prev =>
+          prev.map(u => {
+            if (u.id !== originalDep.userId) return u;
+            let nextBalance = u.balance;
+
+            // 1. Revert original approved deposit credit if it was APPROVED
+            if (originalDep.status === 'APPROVED') {
+              nextBalance = Math.max(0, nextBalance - originalDep.amount);
+            }
+
+            // 2. Apply updated deposit credit if new status is APPROVED
+            if (newStatus === 'APPROVED') {
+              nextBalance += parsedAmt;
+            }
+
+            return {
+              ...u,
+              balance: Number(nextBalance.toFixed(2))
+            };
+          })
+        );
+
+        setDeposits(prev =>
+          prev.map(d =>
+            d.id === originalDep.id
+              ? {
+                  ...d,
+                  currency: newCurrency,
+                  amount: Number(parsedAmt.toFixed(2)),
+                  txid: cleanTxid,
+                  status: newStatus,
+                  reviewedBy: currentUser.id
+                }
+              : d
+          )
+        );
+
+        setAuditLogs(prev => [
+          {
+            id: `AUD-${Date.now().toString().slice(-4)}`,
+            actor: currentUser.id,
+            action: 'DEPOSIT_EDITED',
+            detail: `Edited ${originalDep.id} (${originalDep.userName}): $${parsedAmt.toFixed(2)} ${newCurrency}, Status: ${originalDep.status} → ${newStatus}`,
+            time: new Date().toLocaleTimeString()
+          },
+          ...prev
+        ]);
+
+        setEditingDepositId(null);
+        notify('success', `Deposit ${originalDep.id} updated successfully.`);
+      };
+
       // Admin Withdrawal Decision
       const handleAdminWithdrawalDecision = (withdrawal, decision) => {
         const isFrt = withdrawal.currency === 'FRT';
@@ -1299,6 +1398,126 @@
         setTxHashInput('');
         setConfirmAction(null);
         notify('success', `Withdrawal ${withdrawal.id} marked as ${decision}.`);
+      };
+
+      // Admin Withdrawal Full Edit Handlers (Works on ANY status: PENDING, SETTLED, REJECTED)
+      const startEditWithdrawal = (wdr) => {
+        setEditingWithdrawalId(wdr.id);
+        setEditWithdrawalForm({
+          currency: wdr.currency,
+          amount: String(wdr.amount),
+          fee: String(wdr.fee ?? 0),
+          destinationAddress: wdr.destinationAddress || '',
+          status: wdr.status,
+          txHash: wdr.txHash || ''
+        });
+      };
+
+      const handleSaveEditedWithdrawal = (originalWdr) => {
+        const parsedAmt = parseFloat(editWithdrawalForm.amount);
+        const parsedFee = parseFloat(editWithdrawalForm.fee) || 0;
+        if (isNaN(parsedAmt) || parsedAmt <= 0) {
+          notify('error', 'Enter a valid withdrawal amount greater than 0.');
+          return;
+        }
+        if (parsedFee < 0 || parsedFee > parsedAmt) {
+          notify('error', 'Fee must be between 0 and the withdrawal amount.');
+          return;
+        }
+        if (!editWithdrawalForm.destinationAddress.trim()) {
+          notify('error', 'Destination wallet address cannot be empty.');
+          return;
+        }
+
+        const newCurrency = editWithdrawalForm.currency;
+        const newStatus = editWithdrawalForm.status;
+        const newNetAmount = Number((parsedAmt - parsedFee).toFixed(2));
+        const cleanAddress = editWithdrawalForm.destinationAddress.trim();
+        const cleanTxHash = editWithdrawalForm.txHash.trim();
+
+        // Adjust player's balance / escrow / FRT cleanly when amount, currency, or status changes
+        setUsers(prev =>
+          prev.map(u => {
+            if (u.id !== originalWdr.userId) return u;
+            let nextBalance = u.balance;
+            let nextLocked = u.lockedBalance;
+            let nextFrt = u.frtBalance || 0;
+
+            // 1. Revert effect of original withdrawal
+            const wasFrt = originalWdr.currency === 'FRT';
+            if (originalWdr.status === 'PENDING') {
+              if (wasFrt) {
+                nextFrt += originalWdr.amount;
+              } else {
+                nextLocked = Math.max(0, nextLocked - originalWdr.amount);
+                nextBalance += originalWdr.amount;
+              }
+            } else if (originalWdr.status === 'SETTLED') {
+              if (wasFrt) {
+                nextFrt += originalWdr.amount;
+              } else {
+                nextBalance += originalWdr.amount;
+              }
+            }
+
+            // 2. Apply effect of updated withdrawal
+            const isNowFrt = newCurrency === 'FRT';
+            if (newStatus === 'PENDING') {
+              if (isNowFrt) {
+                nextFrt = Math.max(0, nextFrt - parsedAmt);
+              } else {
+                nextBalance = Math.max(0, nextBalance - parsedAmt);
+                nextLocked += parsedAmt;
+              }
+            } else if (newStatus === 'SETTLED') {
+              if (isNowFrt) {
+                nextFrt = Math.max(0, nextFrt - parsedAmt);
+              } else {
+                nextBalance = Math.max(0, nextBalance - parsedAmt);
+              }
+            }
+
+            return {
+              ...u,
+              balance: Number(nextBalance.toFixed(2)),
+              lockedBalance: Number(nextLocked.toFixed(2)),
+              frtBalance: Number(nextFrt.toFixed(2))
+            };
+          })
+        );
+
+        setWithdrawals(prev =>
+          prev.map(w =>
+            w.id === originalWdr.id
+              ? {
+                  ...w,
+                  currency: newCurrency,
+                  amount: Number(parsedAmt.toFixed(2)),
+                  fee: Number(parsedFee.toFixed(2)),
+                  netAmount: newNetAmount,
+                  destinationAddress: cleanAddress,
+                  status: newStatus,
+                  txHash: cleanTxHash
+                }
+              : w
+          )
+        );
+
+        setAuditLogs(prev => [
+          {
+            id: `AUD-${Date.now().toString().slice(-4)}`,
+            actor: currentUser.id,
+            action: 'WITHDRAWAL_EDITED',
+            detail: `Edited ${originalWdr.id} (${originalWdr.userName}): ${
+              newCurrency === 'FRT' ? `${parsedAmt} FRT` : `$${parsedAmt.toFixed(2)} ${newCurrency}`
+            }, Status: ${originalWdr.status} → ${newStatus}`,
+            time: new Date().toLocaleTimeString()
+          },
+          ...prev
+        ]);
+
+        setEditingWithdrawalId(null);
+        notify('success', `Withdrawal ${originalWdr.id} updated successfully.`);
       };
 
       // Vault Update & Custom QR Upload Handlers
@@ -2363,182 +2582,417 @@
               {/* TAB 3: DEPOSITS */}
               {adminTab === 'DEPOSITS' && (
                 <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-                  {deposits.map(dep => (
-                    <div
-                      key={dep.id}
-                      className="bg-[#0B0F1A] border border-slate-800 rounded-3xl p-4 space-y-3 shadow-lg"
-                    >
-                      <div className="flex items-center justify-between">
-                        <div>
-                          <span className="text-xs font-black text-white">{dep.userName}</span>
-                          <span className="text-[10px] text-slate-400 block">{dep.createdAt}</span>
+                  {deposits.map(dep => {
+                    const isEditingDep = editingDepositId === dep.id;
+                    return (
+                      <div
+                        key={dep.id}
+                        className="bg-[#0B0F1A] border border-slate-800 rounded-3xl p-4 space-y-3 shadow-lg"
+                      >
+                        <div className="flex items-center justify-between">
+                          <div>
+                            <div className="flex items-center gap-1.5">
+                              <span className="text-xs font-black text-white">{dep.userName}</span>
+                              <span className="text-[10px] font-mono text-slate-500">({dep.id})</span>
+                            </div>
+                            <span className="text-[10px] text-slate-400 block">{dep.createdAt}</span>
+                          </div>
+                          <div className="flex items-center gap-1.5">
+                            <span
+                              className={`px-2 py-0.5 rounded-full text-[10px] font-extrabold ${
+                                dep.status === 'PENDING'
+                                  ? 'bg-amber-500/20 text-amber-300 border border-amber-500/40'
+                                  : dep.status === 'APPROVED'
+                                  ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/40'
+                                  : 'bg-rose-500/20 text-rose-300 border border-rose-500/40'
+                              }`}
+                            >
+                              {dep.status}
+                            </span>
+                            {!isEditingDep && (
+                              <button
+                                type="button"
+                                onClick={() => startEditDeposit(dep)}
+                                title="Edit Deposit"
+                                className="p-1.5 rounded-xl bg-indigo-600/20 hover:bg-indigo-600/40 border border-indigo-500/35 text-indigo-200 transition-all"
+                              >
+                                <Icon name="edit-3" className="w-3.5 h-3.5" />
+                              </button>
+                            )}
+                          </div>
                         </div>
-                        <span
-                          className={`px-2 py-0.5 rounded-full text-[10px] font-extrabold ${
-                            dep.status === 'PENDING'
-                              ? 'bg-amber-500/20 text-amber-300 border border-amber-500/40'
-                              : dep.status === 'APPROVED'
-                              ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/40'
-                              : 'bg-rose-500/20 text-rose-300 border border-rose-500/40'
-                          }`}
-                        >
-                          {dep.status}
-                        </span>
-                      </div>
 
-                      <div className="p-2.5 rounded-2xl bg-[#07090F] border border-slate-800 flex items-center justify-between">
-                        <span className="text-xs font-bold text-cyan-300">
-                          {dep.currency} ({dep.network})
-                        </span>
-                        <span className="text-base font-black text-emerald-400">
-                          ${dep.amount.toFixed(2)}
-                        </span>
-                      </div>
+                        {isEditingDep ? (
+                          <div className="space-y-2.5 pt-1 text-xs">
+                            <div className="grid grid-cols-2 gap-2">
+                              <div>
+                                <label className="text-[10px] text-slate-400 block mb-0.5">Token</label>
+                                <select
+                                  value={editDepositForm.currency}
+                                  onChange={e =>
+                                    setEditDepositForm({ ...editDepositForm, currency: e.target.value })
+                                  }
+                                  className="w-full px-2.5 py-1.5 rounded-xl bg-[#07090F] border border-slate-700 text-white"
+                                >
+                                  <option value="USDT">USDT</option>
+                                  <option value="USDC">USDC</option>
+                                </select>
+                              </div>
+                              <div>
+                                <label className="text-[10px] text-emerald-300 font-bold block mb-0.5">
+                                  Amount ($)
+                                </label>
+                                <input
+                                  type="number"
+                                  step="0.01"
+                                  value={editDepositForm.amount}
+                                  onChange={e =>
+                                    setEditDepositForm({ ...editDepositForm, amount: e.target.value })
+                                  }
+                                  className="w-full px-2.5 py-1.5 rounded-xl bg-[#07090F] border border-emerald-500/40 font-mono text-white"
+                                />
+                              </div>
+                            </div>
 
-                      {dep.status === 'PENDING' && (
-                        <div className="grid grid-cols-2 gap-2">
-                          <button
-                            type="button"
-                            onClick={() =>
-                              setConfirmAction({
-                                type: 'DEPOSIT',
-                                decision: 'APPROVED',
-                                title: 'Verify & Approve Deposit',
-                                description: 'Verify the TXID below before crediting player balance.',
-                                item: dep
-                              })
-                            }
-                            className="py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-black"
-                          >
-                            Approve
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() =>
-                              setConfirmAction({
-                                type: 'DEPOSIT',
-                                decision: 'REJECTED',
-                                title: 'Reject Deposit Request',
-                                description: 'Inspect TXID before rejecting this deposit.',
-                                item: dep
-                              })
-                            }
-                            className="py-2 rounded-xl bg-rose-600/25 hover:bg-rose-600/40 border border-rose-500/40 text-rose-200 text-xs font-extrabold"
-                          >
-                            Reject
-                          </button>
-                        </div>
-                      )}
-                    </div>
-                  ))}
+                            <div>
+                              <label className="text-[10px] text-cyan-300 font-bold block mb-0.5">
+                                Transaction Hash (TXID)
+                              </label>
+                              <input
+                                type="text"
+                                value={editDepositForm.txid}
+                                onChange={e =>
+                                  setEditDepositForm({ ...editDepositForm, txid: e.target.value })
+                                }
+                                className="w-full px-2.5 py-1.5 rounded-xl bg-[#07090F] border border-cyan-500/40 font-mono text-[11px] text-cyan-200"
+                              />
+                            </div>
+
+                            <div>
+                              <label className="text-[10px] text-amber-300 font-bold block mb-0.5">Status</label>
+                              <select
+                                value={editDepositForm.status}
+                                onChange={e =>
+                                  setEditDepositForm({ ...editDepositForm, status: e.target.value })
+                                }
+                                className="w-full px-2.5 py-1.5 rounded-xl bg-[#07090F] border border-amber-500/40 text-white font-bold"
+                              >
+                                <option value="PENDING">PENDING</option>
+                                <option value="APPROVED">APPROVED</option>
+                                <option value="REJECTED">REJECTED</option>
+                              </select>
+                            </div>
+
+                            <div className="flex gap-2 pt-1">
+                              <button
+                                type="button"
+                                onClick={() => setEditingDepositId(null)}
+                                className="flex-1 py-2 rounded-xl bg-white/5 hover:bg-white/10 text-slate-300 font-bold"
+                              >
+                                Cancel
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => handleSaveEditedDeposit(dep)}
+                                className="flex-1 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-black"
+                              >
+                                Save Changes
+                              </button>
+                            </div>
+                          </div>
+                        ) : (
+                          <>
+                            <div className="p-2.5 rounded-2xl bg-[#07090F] border border-slate-800 flex items-center justify-between">
+                              <span className="text-xs font-bold text-cyan-300">
+                                {dep.currency} ({dep.network})
+                              </span>
+                              <span className="text-base font-black text-emerald-400">
+                                ${dep.amount.toFixed(2)}
+                              </span>
+                            </div>
+
+                            {dep.txid && (
+                              <div className="px-2.5 py-1.5 rounded-xl bg-[#07090F] border border-slate-800 text-[10px] font-mono text-slate-400 truncate">
+                                TXID: <span className="text-cyan-300">{dep.txid}</span>
+                              </div>
+                            )}
+
+                            {dep.status === 'PENDING' && (
+                              <div className="grid grid-cols-2 gap-2">
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    setConfirmAction({
+                                      type: 'DEPOSIT',
+                                      decision: 'APPROVED',
+                                      title: 'Verify & Approve Deposit',
+                                      description: 'Verify the TXID below before crediting player balance.',
+                                      item: dep
+                                    })
+                                  }
+                                  className="py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-black"
+                                >
+                                  Approve
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    setConfirmAction({
+                                      type: 'DEPOSIT',
+                                      decision: 'REJECTED',
+                                      title: 'Reject Deposit Request',
+                                      description: 'Inspect TXID before rejecting this deposit.',
+                                      item: dep
+                                    })
+                                  }
+                                  className="py-2 rounded-xl bg-rose-600/25 hover:bg-rose-600/40 border border-rose-500/40 text-rose-200 text-xs font-extrabold"
+                                >
+                                  Reject
+                                </button>
+                              </div>
+                            )}
+                          </>
+                        )}
+                      </div>
+                    );
+                  })}
                 </div>
               )}
 
-              {/* TAB 4: PAYOUTS / WITHDRAWALS */}
+              {/* TAB 4: WITHDRAWALS / PAYOUTS */}
               {adminTab === 'WITHDRAWALS' && (
                 <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-                  {withdrawals.map(wdr => (
-                    <div
-                      key={wdr.id}
-                      className="bg-[#0B0F1A] border border-slate-800 rounded-3xl p-4 space-y-3 shadow-lg"
-                    >
-                      <div className="flex items-center justify-between">
-                        <div>
-                          <span className="text-xs font-black text-white">{wdr.userName}</span>
-                          <span className="text-[10px] text-slate-400 block">{wdr.createdAt}</span>
-                        </div>
-                        <span
-                          className={`px-2 py-0.5 rounded-full text-[10px] font-extrabold ${
-                            wdr.status === 'PENDING'
-                              ? 'bg-amber-500/20 text-amber-300 border border-amber-500/40'
-                              : wdr.status === 'SETTLED'
-                              ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/40'
-                              : 'bg-rose-500/20 text-rose-300 border border-rose-500/40'
-                          }`}
-                        >
-                          {wdr.status}
-                        </span>
-                      </div>
-
-                      <div className="p-2.5 rounded-2xl bg-[#07090F] border border-slate-800 flex items-center justify-between">
-                        <div>
-                          <span className="text-xs font-bold text-amber-300 block">
-                            {wdr.currency === 'FRT'
-                              ? `Net: ${wdr.netAmount.toFixed(0)} FRT`
-                              : `Net: $${wdr.netAmount.toFixed(2)} ${wdr.currency}`}
-                          </span>
-                          <span className="text-[10px] text-slate-500">
-                            {wdr.currency === 'FRT' ? '0 Fee • Token Payout' : `Fee: $${wdr.fee.toFixed(2)}`}
-                          </span>
-                        </div>
-                        <span className="text-base font-black text-white">
-                          {wdr.currency === 'FRT' ? `${wdr.amount.toFixed(0)} FRT` : `$${wdr.amount.toFixed(2)}`}
-                        </span>
-                      </div>
-
-                      {/* Copyable Withdrawal Wallet Address */}
-                      {wdr.destinationAddress && (
-                        <div className="p-2 rounded-xl bg-[#07090F] border border-slate-800 flex items-center justify-between gap-2">
-                          <div className="min-w-0">
-                            <span className="text-[9px] uppercase tracking-wider text-slate-500 block">
-                              Withdrawal Address ({wdr.network})
-                            </span>
-                            <span className="font-mono text-[11px] text-amber-300 truncate block">
-                              {wdr.destinationAddress}
-                            </span>
+                  {withdrawals.map(wdr => {
+                    const isEditingWdr = editingWithdrawalId === wdr.id;
+                    return (
+                      <div
+                        key={wdr.id}
+                        className="bg-[#0B0F1A] border border-slate-800 rounded-3xl p-4 space-y-3 shadow-lg"
+                      >
+                        <div className="flex items-center justify-between">
+                          <div>
+                            <div className="flex items-center gap-1.5">
+                              <span className="text-xs font-black text-white">{wdr.userName}</span>
+                              <span className="text-[10px] font-mono text-slate-500">({wdr.id})</span>
+                            </div>
+                            <span className="text-[10px] text-slate-400 block">{wdr.createdAt}</span>
                           </div>
-                          <button
-                            type="button"
-                            onClick={() => {
-                              copyToClipboard(wdr.destinationAddress);
-                              setCopiedWdrId(wdr.id);
-                              notify('success', 'Withdrawal address copied!');
-                              setTimeout(() => setCopiedWdrId(null), 2000);
-                            }}
-                            className="px-2.5 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-cyan-300 text-[10px] font-bold flex items-center gap-1 shrink-0"
-                          >
-                            <Icon name={copiedWdrId === wdr.id ? 'check' : 'copy'} className="w-3 h-3" />
-                            <span>{copiedWdrId === wdr.id ? 'Copied' : 'Copy'}</span>
-                          </button>
+                          <div className="flex items-center gap-1.5">
+                            <span
+                              className={`px-2 py-0.5 rounded-full text-[10px] font-extrabold ${
+                                wdr.status === 'PENDING'
+                                  ? 'bg-amber-500/20 text-amber-300 border border-amber-500/40'
+                                  : wdr.status === 'SETTLED'
+                                  ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/40'
+                                  : 'bg-rose-500/20 text-rose-300 border border-rose-500/40'
+                              }`}
+                            >
+                              {wdr.status}
+                            </span>
+                            {!isEditingWdr && (
+                              <button
+                                type="button"
+                                onClick={() => startEditWithdrawal(wdr)}
+                                title="Edit Withdrawal"
+                                className="p-1.5 rounded-xl bg-indigo-600/20 hover:bg-indigo-600/40 border border-indigo-500/35 text-indigo-200 transition-all"
+                              >
+                                <Icon name="edit-3" className="w-3.5 h-3.5" />
+                              </button>
+                            )}
+                          </div>
                         </div>
-                      )}
 
-                      {wdr.status === 'PENDING' && (
-                        <div className="grid grid-cols-2 gap-2">
-                          <button
-                            type="button"
-                            onClick={() =>
-                              setConfirmAction({
-                                type: 'WITHDRAWAL',
-                                decision: 'SETTLED',
-                                title: 'Settle & Pay Out Withdrawal',
-                                description: 'Verify destination wallet before confirming payout.',
-                                item: wdr
-                              })
-                            }
-                            className="py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-black"
-                          >
-                            Settle
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() =>
-                              setConfirmAction({
-                                type: 'WITHDRAWAL',
-                                decision: 'REJECTED',
-                                title: 'Reject & Refund Withdrawal',
-                                description: 'Rejecting refunds the escrowed amount or FRT tokens back to the player.',
-                                item: wdr
-                              })
-                            }
-                            className="py-2 rounded-xl bg-rose-600/25 hover:bg-rose-600/40 border border-rose-500/40 text-rose-200 text-xs font-extrabold"
-                          >
-                            Reject
-                          </button>
-                        </div>
-                      )}
-                    </div>
-                  ))}
+                        {isEditingWdr ? (
+                          <div className="space-y-2.5 pt-1 text-xs">
+                            <div className="grid grid-cols-3 gap-2">
+                              <div>
+                                <label className="text-[10px] text-slate-400 block mb-0.5">Token</label>
+                                <select
+                                  value={editWithdrawalForm.currency}
+                                  onChange={e =>
+                                    setEditWithdrawalForm({ ...editWithdrawalForm, currency: e.target.value })
+                                  }
+                                  className="w-full px-2 py-1.5 rounded-xl bg-[#07090F] border border-slate-700 text-white"
+                                >
+                                  <option value="USDT">USDT</option>
+                                  <option value="USDC">USDC</option>
+                                  <option value="FRT">FRT</option>
+                                </select>
+                              </div>
+                              <div>
+                                <label className="text-[10px] text-emerald-300 font-bold block mb-0.5">
+                                  Amount
+                                </label>
+                                <input
+                                  type="number"
+                                  step="0.01"
+                                  value={editWithdrawalForm.amount}
+                                  onChange={e =>
+                                    setEditWithdrawalForm({ ...editWithdrawalForm, amount: e.target.value })
+                                  }
+                                  className="w-full px-2 py-1.5 rounded-xl bg-[#07090F] border border-emerald-500/40 font-mono text-white"
+                                />
+                              </div>
+                              <div>
+                                <label className="text-[10px] text-slate-400 block mb-0.5">Fee</label>
+                                <input
+                                  type="number"
+                                  step="0.01"
+                                  value={editWithdrawalForm.fee}
+                                  onChange={e =>
+                                    setEditWithdrawalForm({ ...editWithdrawalForm, fee: e.target.value })
+                                  }
+                                  className="w-full px-2 py-1.5 rounded-xl bg-[#07090F] border border-slate-700 font-mono text-white"
+                                />
+                              </div>
+                            </div>
+
+                            <div>
+                              <label className="text-[10px] text-amber-300 font-bold block mb-0.5">
+                                Destination BEP20 Wallet Address
+                              </label>
+                              <input
+                                type="text"
+                                value={editWithdrawalForm.destinationAddress}
+                                onChange={e =>
+                                  setEditWithdrawalForm({
+                                    ...editWithdrawalForm,
+                                    destinationAddress: e.target.value
+                                  })
+                                }
+                                className="w-full px-2.5 py-1.5 rounded-xl bg-[#07090F] border border-amber-500/40 font-mono text-[11px] text-amber-200"
+                              />
+                            </div>
+
+                            <div className="grid grid-cols-2 gap-2">
+                              <div>
+                                <label className="text-[10px] text-cyan-300 font-bold block mb-0.5">Status</label>
+                                <select
+                                  value={editWithdrawalForm.status}
+                                  onChange={e =>
+                                    setEditWithdrawalForm({ ...editWithdrawalForm, status: e.target.value })
+                                  }
+                                  className="w-full px-2.5 py-1.5 rounded-xl bg-[#07090F] border border-cyan-500/40 text-white font-bold"
+                                >
+                                  <option value="PENDING">PENDING</option>
+                                  <option value="SETTLED">SETTLED</option>
+                                  <option value="REJECTED">REJECTED</option>
+                                </select>
+                              </div>
+                              <div>
+                                <label className="text-[10px] text-slate-400 block mb-0.5">Payout TX Hash</label>
+                                <input
+                                  type="text"
+                                  value={editWithdrawalForm.txHash}
+                                  onChange={e =>
+                                    setEditWithdrawalForm({ ...editWithdrawalForm, txHash: e.target.value })
+                                  }
+                                  placeholder="0x..."
+                                  className="w-full px-2.5 py-1.5 rounded-xl bg-[#07090F] border border-slate-700 font-mono text-[11px] text-white"
+                                />
+                              </div>
+                            </div>
+
+                            <div className="flex gap-2 pt-1">
+                              <button
+                                type="button"
+                                onClick={() => setEditingWithdrawalId(null)}
+                                className="flex-1 py-2 rounded-xl bg-white/5 hover:bg-white/10 text-slate-300 font-bold"
+                              >
+                                Cancel
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => handleSaveEditedWithdrawal(wdr)}
+                                className="flex-1 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-black"
+                              >
+                                Save Changes
+                              </button>
+                            </div>
+                          </div>
+                        ) : (
+                          <>
+                            <div className="p-2.5 rounded-2xl bg-[#07090F] border border-slate-800 flex items-center justify-between">
+                              <div>
+                                <span className="text-xs font-bold text-amber-300 block">
+                                  {wdr.currency === 'FRT'
+                                    ? `Net: ${wdr.netAmount.toFixed(0)} FRT (Frontiers)`
+                                    : `Net: $${wdr.netAmount.toFixed(2)} ${wdr.currency}`}
+                                </span>
+                                <span className="text-[10px] text-slate-500">
+                                  {wdr.currency === 'FRT' ? '0 Fee • Token Payout' : `Fee: $${wdr.fee.toFixed(2)}`}
+                                </span>
+                              </div>
+                              <span className="text-base font-black text-white">
+                                {wdr.currency === 'FRT' ? `${wdr.amount.toFixed(0)} FRT` : `$${wdr.amount.toFixed(2)}`}
+                              </span>
+                            </div>
+
+                            {wdr.destinationAddress && (
+                              <div className="p-2.5 rounded-xl bg-[#07090F] border border-slate-800 flex items-center justify-between gap-2">
+                                <span className="font-mono text-[10px] text-amber-300 truncate">
+                                  {wdr.destinationAddress}
+                                </span>
+                                {wdr.status === 'PENDING' && (
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      copyToClipboard(wdr.destinationAddress);
+                                      setCopiedWdrId(wdr.id);
+                                      notify('success', 'Withdrawal address copied.');
+                                      setTimeout(() => setCopiedWdrId(null), 2000);
+                                    }}
+                                    className="px-2 py-1 rounded-lg bg-amber-500/20 hover:bg-amber-500/30 border border-amber-400/40 text-amber-200 text-[10px] font-bold shrink-0 flex items-center gap-1"
+                                  >
+                                    <Icon
+                                      name={copiedWdrId === wdr.id ? 'check' : 'copy'}
+                                      className="w-3 h-3"
+                                    />
+                                    {copiedWdrId === wdr.id ? 'Copied' : 'Copy'}
+                                  </button>
+                                )}
+                              </div>
+                            )}
+
+                            {wdr.status === 'PENDING' && (
+                              <div className="grid grid-cols-2 gap-2">
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    setConfirmAction({
+                                      type: 'WITHDRAWAL',
+                                      decision: 'SETTLED',
+                                      title: 'Settle & Pay Out Withdrawal',
+                                      description: 'Verify destination wallet before confirming payout.',
+                                      item: wdr
+                                    })
+                                  }
+                                  className="py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-black"
+                                >
+                                  Settle
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    setConfirmAction({
+                                      type: 'WITHDRAWAL',
+                                      decision: 'REJECTED',
+                                      title: 'Reject & Refund Withdrawal',
+                                      description: 'Rejecting refunds the escrowed amount or FRT tokens back to the player.',
+                                      item: wdr
+                                    })
+                                  }
+                                  className="py-2 rounded-xl bg-rose-600/25 hover:bg-rose-600/40 border border-rose-500/40 text-rose-200 text-xs font-extrabold"
+                                >
+                                  Reject
+                                </button>
+                              </div>
+                            )}
+                          </>
+                        )}
+                      </div>
+                    );
+                  })}
                 </div>
               )}
 
