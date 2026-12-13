@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="en" class="blue">
+<html lang="en" class="dark">
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
@@ -188,6 +188,9 @@
         currency: 'USDT',
         network: 'BEP20',
         amount: 500.00,
+        fromAddress: '0x42A81E04C7b9213F8041D9a310e8C22195B7E310',
+        toAddress: '0x94F2c881B7E4a62D9031C5840E1a9B44702C8F1A',
+        chainVerified: true,
         txid: '0x88f4c19a7e2d53190b77c14f3a9d8102b5e67c9012a4f8d2c31e09876543abcd',
         status: 'APPROVED',
         createdAt: '2026-12-12 10:12',
@@ -200,6 +203,9 @@
         currency: 'USDC',
         network: 'BEP20',
         amount: 320.00,
+        fromAddress: '0x71C94E02B1a8832D4901F7b629c5E11034A9D822',
+        toAddress: '0x94F2c881B7E4a62D9031C5840E1a9B44702C8F1A',
+        chainVerified: true,
         txid: '0x31b9e04f2a8812d9c44e7012b9a5f6308d1e42a7c90b1534f67890123456ef01',
         status: 'PENDING',
         createdAt: '2026-12-12 14:40',
@@ -426,6 +432,11 @@
       const [depositAmount, setDepositAmount] = useState('100');
       const [depositTxid, setDepositTxid] = useState('');
       const [copiedAddr, setCopiedAddr] = useState(false);
+
+      // Automatic BEP20 Blockchain TXID Verification State
+      const [isVerifyingTx, setIsVerifyingTx] = useState(false);
+      const [txScanResult, setTxScanResult] = useState(null);
+      const [txScanError, setTxScanError] = useState('');
 
       const [withdrawCurrency, setWithdrawCurrency] = useState('USDT');
       const [withdrawAmount, setWithdrawAmount] = useState('50');
@@ -1131,33 +1142,189 @@
         notify('success', `Prediction placed: $${amt.toFixed(2)} on ${selectionLabel}`);
       };
 
-      // User Deposit Submission
-      const handleUserDepositSubmit = (e) => {
-        e.preventDefault();
-        const amt = parseFloat(depositAmount);
-        if (isNaN(amt) || amt <= 0) {
-          notify('error', 'Enter a valid deposit amount.');
+      // Automatic BNB Smart Chain (BEP20) RPC Transaction Lookup & Verification
+      useEffect(() => {
+        const cleanTx = depositTxid.trim();
+        if (!cleanTx) {
+          setTxScanResult(null);
+          setTxScanError('');
+          setIsVerifyingTx(false);
           return;
         }
-        if (depositTxid.trim().length < 10) {
-          notify('error', 'Enter the valid BEP20 Transaction Hash (TXID).');
+
+        if (!/^0x[a-fA-F0-9]{64}$/.test(cleanTx)) {
+          setTxScanResult(null);
+          setTxScanError('Enter a valid 66-character BEP20 TXID starting with 0x...');
+          setIsVerifyingTx(false);
+          return;
+        }
+
+        const alreadySubmitted = deposits.some(
+          d => d.txid && d.txid.toLowerCase() === cleanTx.toLowerCase()
+        );
+        if (alreadySubmitted) {
+          setTxScanResult(null);
+          setTxScanError('This Transaction ID (TXID) has already been submitted.');
+          setIsVerifyingTx(false);
+          return;
+        }
+
+        let cancelled = false;
+        setIsVerifyingTx(true);
+        setTxScanError('');
+        setTxScanResult(null);
+
+        const timer = setTimeout(async () => {
+          try {
+            const adminVaultAddr = (vaults.SHARED_BEP20?.address || '').trim();
+            const USDT_BEP20 = '0x55d398326f99059ff775485246999027b3197955';
+            const USDC_BEP20 = '0x8ac76a51cc950d9822d68b83fe1ad97b32cd580d';
+            const TRANSFER_TOPIC =
+              '0xddf252ad1be2c89b69c2b068fc378daa952ba7f163c4a11628f55a4df523b3ef';
+
+            const rpcRes = await fetch('https://bsc-dataseed.binance.org/', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({
+                jsonrpc: '2.0',
+                id: 1,
+                method: 'eth_getTransactionReceipt',
+                params: [cleanTx]
+              })
+            });
+            const rpcJson = await rpcRes.json();
+            if (cancelled) return;
+
+            const receipt = rpcJson?.result;
+            if (!receipt) {
+              setTxScanError(
+                'Transaction not found on BNB Smart Chain (BEP20) or still confirming. Check TXID and try again.'
+              );
+              setIsVerifyingTx(false);
+              return;
+            }
+
+            if (receipt.status !== '0x1') {
+              setTxScanError('This BEP20 blockchain transaction failed (reverted).');
+              setIsVerifyingTx(false);
+              return;
+            }
+
+            // Parse ERC-20 / BEP-20 Transfer logs
+            let detectedFrom = receipt.from || '';
+            let detectedTo = receipt.to || '';
+            let detectedAmount = 0;
+            let detectedToken = depositCurrency;
+            let matchedAdminTransfer = false;
+
+            const logs = Array.isArray(receipt.logs) ? receipt.logs : [];
+            for (const log of logs) {
+              if (
+                Array.isArray(log.topics) &&
+                log.topics.length >= 3 &&
+                log.topics[0].toLowerCase() === TRANSFER_TOPIC
+              ) {
+                const contractAddr = (log.address || '').toLowerCase();
+                const fromAddr = '0x' + log.topics[1].slice(-40);
+                const toAddr = '0x' + log.topics[2].slice(-40);
+                const rawHex = log.data && log.data !== '0x' ? log.data : '0x0';
+                const parsedTokens = Number(BigInt(rawHex)) / 1e18;
+
+                let tokenSymbol = 'BEP20';
+                if (contractAddr === USDT_BEP20) tokenSymbol = 'USDT';
+                else if (contractAddr === USDC_BEP20) tokenSymbol = 'USDC';
+
+                if (toAddr.toLowerCase() === adminVaultAddr.toLowerCase()) {
+                  detectedFrom = fromAddr;
+                  detectedTo = toAddr;
+                  detectedAmount = Number(parsedTokens.toFixed(2));
+                  if (tokenSymbol === 'USDT' || tokenSymbol === 'USDC') {
+                    detectedToken = tokenSymbol;
+                    setDepositCurrency(tokenSymbol);
+                  }
+                  matchedAdminTransfer = true;
+                  break;
+                } else if (!matchedAdminTransfer && parsedTokens > 0) {
+                  detectedFrom = fromAddr;
+                  detectedTo = toAddr;
+                  detectedAmount = Number(parsedTokens.toFixed(2));
+                  if (tokenSymbol === 'USDT' || tokenSymbol === 'USDC') {
+                    detectedToken = tokenSymbol;
+                  }
+                }
+              }
+            }
+
+            const isAddressMatch =
+              detectedTo.toLowerCase() === adminVaultAddr.toLowerCase();
+
+            if (isAddressMatch && detectedAmount > 0) {
+              setDepositAmount(String(detectedAmount));
+            }
+
+            setTxScanResult({
+              txid: cleanTx,
+              blockNumber: parseInt(receipt.blockNumber || '0x0', 16),
+              fromAddress: detectedFrom,
+              toAddress: detectedTo,
+              expectedAddress: adminVaultAddr,
+              amount: detectedAmount,
+              currency: detectedToken,
+              isAddressMatch
+            });
+            setIsVerifyingTx(false);
+          } catch (err) {
+            if (cancelled) return;
+            setTxScanError(
+              'Unable to reach BNB Smart Chain RPC node right now. Please verify your internet connection.'
+            );
+            setIsVerifyingTx(false);
+          }
+        }, 450);
+
+        return () => {
+          cancelled = true;
+          clearTimeout(timer);
+        };
+      }, [depositTxid, vaults.SHARED_BEP20?.address, deposits]);
+
+      // User Deposit Submission (Requires verified on-chain match to Admin BEP20 address)
+      const handleUserDepositSubmit = (e) => {
+        e.preventDefault();
+        if (!txScanResult || !txScanResult.isAddressMatch) {
+          notify(
+            'error',
+            'Transaction must be verified on BEP20 and sent to the Admin deposit address before confirming.'
+          );
+          return;
+        }
+        const amt = txScanResult.amount > 0 ? txScanResult.amount : parseFloat(depositAmount);
+        if (isNaN(amt) || amt <= 0) {
+          notify('error', 'Detected transfer amount must be greater than $0.00.');
           return;
         }
         const newDep = {
           id: `DEP-${Math.floor(10000 + Math.random() * 90000)}`,
           userId: currentUser.id,
           userName: currentUser.name,
-          currency: depositCurrency,
+          currency: txScanResult.currency || depositCurrency,
           network: 'BEP20',
           amount: Number(amt.toFixed(2)),
-          txid: depositTxid.trim(),
+          fromAddress: txScanResult.fromAddress,
+          toAddress: txScanResult.toAddress,
+          chainVerified: true,
+          txid: txScanResult.txid,
           status: 'PENDING',
           createdAt: new Date().toLocaleString(),
           reviewedBy: null
         };
         setDeposits(prev => [newDep, ...prev]);
         setDepositTxid('');
-        notify('success', `Deposit request ${newDep.id} submitted for admin verification.`);
+        setTxScanResult(null);
+        notify(
+          'success',
+          `On-Chain Verified Deposit ${newDep.id} ($${newDep.amount.toFixed(2)} ${newDep.currency}) confirmed!`
+        );
       };
 
       // User Withdrawal Submission
@@ -2929,28 +3096,39 @@
                             </div>
 
                             {wdr.destinationAddress && (
-                              <div className="p-2.5 rounded-xl bg-[#07090F] border border-slate-800 flex items-center justify-between gap-2">
-                                <span className="font-mono text-[10px] text-amber-300 truncate">
+                              <div className="p-2.5 rounded-2xl bg-[#07090F] border border-slate-800 space-y-1">
+                                <div className="flex items-center justify-between">
+                                  <span className="text-[10px] text-slate-400">
+                                    Withdrawal Address ({wdr.network})
+                                  </span>
+                                  {wdr.status === 'PENDING' && (
+                                    <button
+                                      type="button"
+                                      onClick={() => {
+                                        copyToClipboard(wdr.destinationAddress);
+                                        setCopiedWdrId(wdr.id);
+                                        notify('success', `Copied ${wdr.userName}'s withdrawal address.`);
+                                        setTimeout(() => setCopiedWdrId(null), 2000);
+                                      }}
+                                      className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-amber-500/20 hover:bg-amber-500/30 border border-amber-400/40 text-amber-200 text-[10px] font-bold"
+                                    >
+                                      <Icon
+                                        name={copiedWdrId === wdr.id ? 'check' : 'copy'}
+                                        className="w-3 h-3"
+                                      />
+                                      {copiedWdrId === wdr.id ? 'Copied' : 'Copy'}
+                                    </button>
+                                  )}
+                                </div>
+                                <div className="font-mono text-[11px] text-amber-300 break-all">
                                   {wdr.destinationAddress}
-                                </span>
-                                {wdr.status === 'PENDING' && (
-                                  <button
-                                    type="button"
-                                    onClick={() => {
-                                      copyToClipboard(wdr.destinationAddress);
-                                      setCopiedWdrId(wdr.id);
-                                      notify('success', 'Withdrawal address copied.');
-                                      setTimeout(() => setCopiedWdrId(null), 2000);
-                                    }}
-                                    className="px-2 py-1 rounded-lg bg-amber-500/20 hover:bg-amber-500/30 border border-amber-400/40 text-amber-200 text-[10px] font-bold shrink-0 flex items-center gap-1"
-                                  >
-                                    <Icon
-                                      name={copiedWdrId === wdr.id ? 'check' : 'copy'}
-                                      className="w-3 h-3"
-                                    />
-                                    {copiedWdrId === wdr.id ? 'Copied' : 'Copy'}
-                                  </button>
-                                )}
+                                </div>
+                              </div>
+                            )}
+
+                            {wdr.txHash && (
+                              <div className="px-2.5 py-1.5 rounded-xl bg-[#07090F] border border-slate-800 text-[10px] font-mono text-slate-400 truncate">
+                                Payout TX: <span className="text-emerald-300">{wdr.txHash}</span>
                               </div>
                             )}
 
@@ -3674,45 +3852,93 @@
                   </div>
 
                   <form onSubmit={handleUserDepositSubmit} className="space-y-3 text-xs">
-                    <div className="grid grid-cols-2 gap-2">
-                      <div>
-                        <label className="text-slate-400 block mb-1">Token</label>
-                        <select
-                          value={depositCurrency}
-                          onChange={e => setDepositCurrency(e.target.value)}
-                          className="w-full px-3 py-2 rounded-xl bg-[#060916] border border-indigo-500/30 text-white"
-                        >
-                          <option value="USDT">USDT (BEP20)</option>
-                          <option value="USDC">USDC (BEP20)</option>
-                        </select>
-                      </div>
-                      <div>
-                        <label className="text-slate-400 block mb-1">Amount ($)</label>
-                        <input
-                          type="number"
-                          step="0.01"
-                          value={depositAmount}
-                          onChange={e => setDepositAmount(e.target.value)}
-                          className="w-full px-3 py-2 rounded-xl bg-[#060916] border border-indigo-500/30 text-white"
-                        />
-                      </div>
-                    </div>
                     <div>
-                      <label className="text-slate-400 block mb-1">Transaction Hash (TXID)</label>
+                      <label className="text-cyan-300 font-bold block mb-1">
+                        1. Paste BEP20 Transaction ID (TXID) for Auto-Verification
+                      </label>
                       <input
                         type="text"
                         value={depositTxid}
                         onChange={e => setDepositTxid(e.target.value)}
-                        placeholder="0x..."
-                        className="w-full px-3 py-2 rounded-xl bg-[#060916] border border-indigo-500/30 font-mono text-white"
+                        placeholder="0x... (66-character BEP20 Transaction Hash)"
+                        className="w-full px-3 py-2.5 rounded-xl bg-[#060916] border border-cyan-500/40 font-mono text-white focus:outline-none focus:border-cyan-400"
                       />
                     </div>
-                    <button
-                      type="submit"
-                      className="w-full py-3 rounded-2xl bg-emerald-600 hover:bg-emerald-500 text-white font-black"
-                    >
-                      Submit Deposit Proof
-                    </button>
+
+                    {/* Live Blockchain Verification Status & Confirmation Box */}
+                    {isVerifyingTx && (
+                      <div className="p-3 rounded-2xl bg-indigo-500/15 border border-indigo-400/40 flex items-center gap-2.5 text-cyan-200">
+                        <span className="w-4 h-4 rounded-full border-2 border-cyan-400 border-t-transparent animate-spin shrink-0" />
+                        <span className="text-[11px] font-bold">
+                          Checking BNB Smart Chain (BEP20) for From Address, To Address & Amount...
+                        </span>
+                      </div>
+                    )}
+
+                    {txScanError && (
+                      <div className="p-3 rounded-2xl bg-rose-500/15 border border-rose-500/40 text-rose-200 text-[11px] font-bold">
+                        {txScanError}
+                      </div>
+                    )}
+
+                    {txScanResult && (
+                      <div
+                        className={`p-3.5 rounded-2xl border space-y-2 text-[11px] ${
+                          txScanResult.isAddressMatch && txScanResult.amount > 0
+                            ? 'bg-emerald-500/10 border-emerald-400/50'
+                            : 'bg-rose-500/15 border-rose-500/50'
+                        }`}
+                      >
+                        <div className="flex items-center justify-between">
+                          <span
+                            className={`font-black ${
+                              txScanResult.isAddressMatch && txScanResult.amount > 0
+                                ? 'text-emerald-300'
+                                : 'text-rose-300'
+                            }`}
+                          >
+                            {txScanResult.isAddressMatch && txScanResult.amount > 0
+                              ? '✓ Verified: Sent to Official Admin Vault'
+                              : '✕ Mismatch: Destination Address Does Not Match Admin Vault'}
+                          </span>
+                          <span className="font-mono text-[10px] text-slate-400">
+                            Block #{txScanResult.blockNumber}
+                          </span>
+                        </div>
+
+                        <div className="space-y-1.5 pt-1 border-t border-white/10 font-mono text-[10px]">
+                          <div>
+                            <span className="text-slate-400 block">From Address (Sender):</span>
+                            <span className="text-white break-all">{txScanResult.fromAddress}</span>
+                          </div>
+                          <div>
+                            <span className="text-slate-400 block">To Address (Receiver):</span>
+                            <span
+                              className={`break-all font-bold ${
+                                txScanResult.isAddressMatch ? 'text-emerald-300' : 'text-rose-300'
+                              }`}
+                            >
+                              {txScanResult.toAddress}
+                            </span>
+                          </div>
+                          <div className="flex items-center justify-between pt-1 border-t border-white/10">
+                            <span className="text-slate-400">Verified Amount:</span>
+                            <span className="text-sm font-black text-emerald-400">
+                              ${txScanResult.amount.toFixed(2)} {txScanResult.currency}
+                            </span>
+                          </div>
+                        </div>
+                      </div>
+                    )}
+
+                    {txScanResult && txScanResult.isAddressMatch && txScanResult.amount > 0 && (
+                      <button
+                        type="submit"
+                        className="w-full py-3.5 rounded-2xl bg-gradient-to-r from-emerald-500 to-teal-600 hover:brightness-110 text-white font-black shadow-lg transition-all"
+                      >
+                        Confirm Deposit (${txScanResult.amount.toFixed(2)} {txScanResult.currency})
+                      </button>
+                    )}
                   </form>
                 </div>
 
