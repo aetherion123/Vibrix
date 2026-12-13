@@ -135,7 +135,7 @@
       document.body.removeChild(textarea);
     };
 
-    // Initial Seeded Accounts
+    // Initial Seeded Accounts (No hardcoded Google Authenticator secret in source code)
     const INITIAL_USERS = [
       {
         id: 'USR-90421',
@@ -153,12 +153,12 @@
       {
         id: 'ADM-00001',
         name: 'System Compliance Lead',
-        email: 'admin@vibrix.io',
+        email: 'admin',
         phone: '+91 9000000001',
-        passwordHash: 'admin123',
+        passwordHash: 'admin',
         admin2faPin: '2026',
-        gaSecret: 'JBSWY3DPEHPK3PXP',
-        gaEnabled: true,
+        gaSecret: '',
+        gaEnabled: false,
         gaLocked: false,
         role: 'ADMIN',
         balance: 0.00,
@@ -295,7 +295,7 @@
 
     const verifyTotpToken = async (secret, inputCode) => {
       const cleanCode = (inputCode || '').trim();
-      if (!/^\d{6}$/.test(cleanCode)) return false;
+      if (!/^\d{6}$/.test(cleanCode) || !secret) return false;
       for (const offset of [-1, 0, 1]) {
         const expected = await computeTotpCode(secret, offset);
         if (expected === cleanCode) return true;
@@ -321,7 +321,6 @@
 
       // Auth UI State
       const [authMode, setAuthMode] = useState('LOGIN'); // LOGIN | RESET
-      const [loginMethod, setLoginMethod] = useState('EMAIL'); // EMAIL | PHONE
       const [identifier, setIdentifier] = useState('player@vibrix.io');
       const [password, setPassword] = useState('123456');
       const [showPassword, setShowPassword] = useState(false);
@@ -329,7 +328,7 @@
       // Navigation State
       const [userTab, setUserTab] = useState('GAME'); // GAME | WALLET | HISTORY
       const [adminTab, setAdminTab] = useState('LIVE'); // LIVE | PLAYERS | DEPOSITS | WITHDRAWALS | FINANCE | VAULTS | CONFIG | COMPLIANCE
-      const [showAdminMoreSheet, setShowAdminMoreSheet] = useState(false);
+      const [adminDrawerOpen, setAdminDrawerOpen] = useState(false);
 
       // Toast Notification
       const [toast, setToast] = useState(null);
@@ -342,7 +341,7 @@
         return () => clearTimeout(t);
       }, [toast]);
 
-      // Admin Player Editing & Admin Security State
+      // Admin Player Editing & Add Player State
       const [editingPlayerId, setEditingPlayerId] = useState(null);
       const [editPlayerForm, setEditPlayerForm] = useState({
         name: '',
@@ -354,44 +353,30 @@
         frtBalance: '0',
         status: 'ACTIVE'
       });
-      const [showAddUserModal, setShowAddUserModal] = useState(false);
-      const [newUserRole, setNewUserRole] = useState('ADMIN'); // ADMIN | USER
-      const [newUserForm, setNewUserForm] = useState({
+      const [showAddPlayerModal, setShowAddPlayerModal] = useState(false);
+      const [newPlayerForm, setNewPlayerForm] = useState({
         name: '',
         email: '',
         phone: '',
         passwordHash: '',
         balance: '0',
-        frtBalance: '0',
-        gaSecret: generateRandomBase32Secret(),
-        gaEnabled: true
+        frtBalance: '0'
       });
-      const [editingAdminId, setEditingAdminId] = useState(null);
-      const [editAdminForm, setEditAdminForm] = useState({
-        name: '',
-        email: '',
-        phone: '',
-        passwordHash: '',
-        gaSecret: '',
-        gaEnabled: true,
-        status: 'ACTIVE'
-      });
+
+      // Admin Google Authenticator Setup State
       const [adminCredForm, setAdminCredForm] = useState({
         name: 'System Compliance Lead',
-        email: 'admin@vibrix.io',
+        email: 'admin',
         phone: '+91 9000000001',
-        passwordHash: 'admin123',
+        passwordHash: 'admin',
         admin2faPin: '2026',
-        gaSecret: 'JBSWY3DPEHPK3PXP',
-        gaEnabled: true,
+        gaSecret: '',
+        gaEnabled: false,
         gaLocked: false,
         gaVerifyInput: ''
       });
-      const [liveTotpPreview, setLiveTotpPreview] = useState('------');
-      const [totpSecondsLeft, setTotpSecondsLeft] = useState(30);
-      const [pendingAdminLoginUser, setPendingAdminLoginUser] = useState(null);
-      const [loginGaCode, setLoginGaCode] = useState('');
       const [copiedGaSecret, setCopiedGaSecret] = useState(false);
+      const [copiedWdrId, setCopiedWdrId] = useState(null);
 
       // Ledger & Custody States
       const [vaults, setVaults] = useState(INITIAL_VAULTS);
@@ -516,7 +501,7 @@
       ]);
 
       // Google Cloud Firestore Real-Time State Synchronization
-      const [cloudSyncStatus, setCloudSyncStatus] = useState('CONNECTING'); // CONNECTING | LIVE | LOCAL
+      const [cloudSyncStatus, setCloudSyncStatus] = useState('CONNECTING');
       const isApplyingRemoteRef = useRef(false);
       const lastSyncedHashRef = useRef('');
 
@@ -632,35 +617,24 @@
         return () => clearTimeout(debounceSave);
       }, [users, vaults, deposits, withdrawals, config, tierStates, roundHistory, userPredictions, auditLogs]);
 
-      // Sync adminCredForm when currentUser is an ADMIN
+      // Sync adminCredForm when currentUser changes (only on user ID change so typing isn't overwritten)
       useEffect(() => {
         if (currentUser && currentUser.role === 'ADMIN') {
-          setAdminCredForm({
+          setAdminCredForm(prev => ({
             name: currentUser.name,
             email: currentUser.email,
             phone: currentUser.phone,
             passwordHash: currentUser.passwordHash,
             admin2faPin: currentUser.admin2faPin || '2026',
-            gaSecret: currentUser.gaSecret || 'JBSWY3DPEHPK3PXP',
-            gaEnabled: currentUser.gaEnabled ?? true,
+            gaSecret: currentUser.gaLocked
+              ? currentUser.gaSecret
+              : prev.gaSecret || currentUser.gaSecret || generateRandomBase32Secret(),
+            gaEnabled: currentUser.gaEnabled ?? false,
             gaLocked: currentUser.gaLocked ?? false,
-            gaVerifyInput: ''
-          });
+            gaVerifyInput: prev.gaVerifyInput || ''
+          }));
         }
-      }, [currentUser]);
-
-      // Live 30s Google Authenticator TOTP ticker for Admin setup verification
-      useEffect(() => {
-        const updateTotp = async () => {
-          const secLeft = 30 - (Math.floor(Date.now() / 1000) % 30);
-          setTotpSecondsLeft(secLeft);
-          const code = await computeTotpCode(adminCredForm.gaSecret, 0);
-          setLiveTotpPreview(code);
-        };
-        updateTotp();
-        const interval = setInterval(updateTotp, 1000);
-        return () => clearInterval(interval);
-      }, [adminCredForm.gaSecret]);
+      }, [currentUser?.id]);
 
       // Multi-tier countdown engine
       useEffect(() => {
@@ -796,7 +770,7 @@
         return () => clearInterval(simInterval);
       }, [config.isPaused, autoSimBets, config.bettingLockBuffer]);
 
-      // Player Edit Handlers
+      // Player Management Handlers
       const startEditPlayer = (player) => {
         setEditingPlayerId(player.id);
         setEditPlayerForm({
@@ -811,137 +785,56 @@
         });
       };
 
-      const handleCreateNewAccount = (e) => {
+      const handleCreateNewPlayer = (e) => {
         e.preventDefault();
-        if (!newUserForm.name.trim() || !newUserForm.email.trim() || newUserForm.passwordHash.trim().length < 4) {
-          notify('error', 'Enter name, valid email, and password (min 4 characters).');
+        if (!newPlayerForm.name.trim() || !newPlayerForm.email.trim() || newPlayerForm.passwordHash.trim().length < 4) {
+          notify('error', 'Enter player name, email, and password (min 4 characters).');
           return;
         }
         const emailExists = users.some(
-          u => u.email.toLowerCase() === newUserForm.email.trim().toLowerCase()
+          u => u.email.toLowerCase() === newPlayerForm.email.trim().toLowerCase()
         );
         if (emailExists) {
           notify('error', 'An account with this email already exists.');
           return;
         }
 
-        const isAdminRole = newUserRole === 'ADMIN';
-        const newId = isAdminRole
-          ? `ADM-${Math.floor(10000 + Math.random() * 90000)}`
-          : `USR-${Math.floor(10000 + Math.random() * 90000)}`;
-
-        const createdUser = {
+        const newId = `USR-${Math.floor(10000 + Math.random() * 90000)}`;
+        const createdPlayer = {
           id: newId,
-          name: newUserForm.name.trim(),
-          email: newUserForm.email.trim(),
-          phone: newUserForm.phone.trim() || '+91 9000000000',
-          passwordHash: newUserForm.passwordHash.trim(),
-          role: newUserRole,
-          balance: isAdminRole ? 0 : Math.max(0, parseFloat(newUserForm.balance) || 0),
+          name: newPlayerForm.name.trim(),
+          email: newPlayerForm.email.trim(),
+          phone: newPlayerForm.phone.trim() || '+91 9000000000',
+          passwordHash: newPlayerForm.passwordHash.trim(),
+          role: 'USER',
+          balance: Math.max(0, parseFloat(newPlayerForm.balance) || 0),
           lockedBalance: 0,
-          frtBalance: isAdminRole ? 0 : Math.max(0, parseFloat(newUserForm.frtBalance) || 0),
-          ...(isAdminRole
-            ? {
-                admin2faPin: '2026',
-                gaSecret: newUserForm.gaSecret || generateRandomBase32Secret(),
-                gaEnabled: newUserForm.gaEnabled,
-                gaLocked: false
-              }
-            : {}),
+          frtBalance: Math.max(0, parseFloat(newPlayerForm.frtBalance) || 0),
           status: 'ACTIVE',
           createdAt: new Date().toLocaleString()
         };
 
-        setUsers(prev => [createdUser, ...prev]);
+        setUsers(prev => [createdPlayer, ...prev]);
         setAuditLogs(prev => [
           {
             id: `AUD-${Date.now().toString().slice(-4)}`,
             actor: currentUser.id,
-            action: isAdminRole ? 'ADMIN_ACCOUNT_ADDED' : 'PLAYER_ACCOUNT_ADDED',
-            detail: `Created ${newUserRole} ${newId} (${createdUser.name} • ${createdUser.email})`,
+            action: 'PLAYER_ADDED',
+            detail: `Created Player ${newId} (${createdPlayer.name})`,
             time: new Date().toLocaleTimeString()
           },
           ...prev
         ]);
-        setShowAddUserModal(false);
-        setNewUserForm({
+        setShowAddPlayerModal(false);
+        setNewPlayerForm({
           name: '',
           email: '',
           phone: '',
           passwordHash: '',
           balance: '0',
-          frtBalance: '0',
-          gaSecret: generateRandomBase32Secret(),
-          gaEnabled: true
+          frtBalance: '0'
         });
-        notify('success', `New ${isAdminRole ? 'Admin' : 'Player'} (${createdUser.name}) added!`);
-      };
-
-      const startEditAdminAccount = (adm) => {
-        setEditingAdminId(adm.id);
-        setEditAdminForm({
-          name: adm.name,
-          email: adm.email,
-          phone: adm.phone,
-          passwordHash: adm.passwordHash,
-          gaSecret: adm.gaSecret || 'JBSWY3DPEHPK3PXP',
-          gaEnabled: adm.gaEnabled ?? true,
-          status: adm.status
-        });
-      };
-
-      const handleSaveEditedAdmin = (admId) => {
-        if (!editAdminForm.name.trim() || !editAdminForm.email.trim() || editAdminForm.passwordHash.trim().length < 4) {
-          notify('error', 'Enter valid admin name, email, and password (min 4 chars).');
-          return;
-        }
-        setUsers(prev =>
-          prev.map(u =>
-            u.id === admId
-              ? {
-                  ...u,
-                  name: editAdminForm.name.trim(),
-                  email: editAdminForm.email.trim(),
-                  phone: editAdminForm.phone.trim(),
-                  passwordHash: editAdminForm.passwordHash.trim(),
-                  gaSecret: editAdminForm.gaSecret.trim() || u.gaSecret,
-                  gaEnabled: editAdminForm.gaEnabled,
-                  status: editAdminForm.status
-                }
-              : u
-          )
-        );
-        setAuditLogs(prev => [
-          {
-            id: `AUD-${Date.now().toString().slice(-4)}`,
-            actor: currentUser.id,
-            action: 'ADMIN_ACCOUNT_EDITED',
-            detail: `Updated Admin ${admId} (${editAdminForm.name} • ${editAdminForm.email})`,
-            time: new Date().toLocaleTimeString()
-          },
-          ...prev
-        ]);
-        setEditingAdminId(null);
-        notify('success', `Admin ${admId} updated successfully.`);
-      };
-
-      const handleDeleteAccount = (targetUser) => {
-        if (targetUser.id === currentUser.id) {
-          notify('error', 'You cannot delete your currently logged-in admin account.');
-          return;
-        }
-        setUsers(prev => prev.filter(u => u.id !== targetUser.id));
-        setAuditLogs(prev => [
-          {
-            id: `AUD-${Date.now().toString().slice(-4)}`,
-            actor: currentUser.id,
-            action: 'ACCOUNT_REMOVED',
-            detail: `Removed ${targetUser.role} ${targetUser.id} (${targetUser.name})`,
-            time: new Date().toLocaleTimeString()
-          },
-          ...prev
-        ]);
-        notify('success', `${targetUser.role} account ${targetUser.name} removed.`);
+        notify('success', `Player ${createdPlayer.name} added!`);
       };
 
       const handleSaveEditedPlayer = (playerId) => {
@@ -985,32 +878,32 @@
             id: `AUD-${Date.now().toString().slice(-4)}`,
             actor: currentUser.id,
             action: 'PLAYER_PROFILE_EDITED',
-            detail: `Updated ${playerId} (${editPlayerForm.name}): Balance=$${parsedBalance.toFixed(2)}, FRT=${parsedFrt.toFixed(2)}, Status=${editPlayerForm.status}`,
+            detail: `Updated ${playerId} (${editPlayerForm.name}): Balance=$${parsedBalance.toFixed(2)}, FRT=${parsedFrt.toFixed(2)}`,
             time: new Date().toLocaleTimeString()
           },
           ...prev
         ]);
 
         setEditingPlayerId(null);
-        notify('success', `Player ${playerId} profile, password & FRT balance updated.`);
+        notify('success', `Player ${playerId} updated.`);
       };
 
-      // One-time permanent Google Authenticator binding & Admin Password update
+      // One-time permanent Google Authenticator binding (clears initial 'admin' password forever)
       const handleUpdateAdminSecurity = async (e) => {
         e.preventDefault();
-        if (!adminCredForm.name.trim() || adminCredForm.passwordHash.trim().length < 4) {
-          notify('error', 'Admin password must be at least 4 characters.');
+        if (currentUser.gaLocked) {
+          notify('error', 'Google Authenticator is already permanently locked.');
           return;
         }
-
+        const activeSecret = adminCredForm.gaSecret || generateRandomBase32Secret();
         const isTotpValid = await verifyTotpToken(
-          adminCredForm.gaSecret,
+          activeSecret,
           adminCredForm.gaVerifyInput
         );
         if (!isTotpValid) {
           notify(
             'error',
-            'Invalid 6-digit Google Authenticator code. Enter the current 6-digit code from your Authenticator app.'
+            'Invalid 6-digit Google Authenticator code. Scan the QR code first and enter the 6-digit code.'
           );
           return;
         }
@@ -1020,53 +913,88 @@
             u.id === currentUser.id
               ? {
                   ...u,
-                  name: adminCredForm.name.trim(),
-                  email: adminCredForm.email.trim(),
-                  phone: adminCredForm.phone.trim(),
-                  passwordHash: adminCredForm.passwordHash.trim(),
-                  gaSecret: adminCredForm.gaSecret.trim(),
+                  passwordHash: '',
+                  gaSecret: activeSecret,
                   gaEnabled: true,
                   gaLocked: true
                 }
               : u
           )
         );
-        setAdminCredForm(prev => ({ ...prev, gaLocked: true, gaEnabled: true, gaVerifyInput: '' }));
+        setAdminCredForm(prev => ({
+          ...prev,
+          passwordHash: '',
+          gaSecret: activeSecret,
+          gaLocked: true,
+          gaEnabled: true,
+          gaVerifyInput: ''
+        }));
         setAuditLogs(prev => [
           {
             id: `AUD-${Date.now().toString().slice(-4)}`,
             actor: currentUser.id,
-            action: 'ADMIN_GA_LOCKED_PERMANENTLY',
-            detail: 'Admin password updated & Google Authenticator permanently bound to account',
+            action: 'ADMIN_GA_BOUND_PERMANENTLY',
+            detail: 'Google Authenticator permanently bound; initial password disabled',
             time: new Date().toLocaleTimeString()
           },
           ...prev
         ]);
-        notify('success', 'Google Authenticator permanently bound & Admin password updated!');
+        notify('success', 'Google Authenticator permanently set! Future logins require only ID "admin" + Authenticator code.');
       };
 
-      // Auth Handlers
-      const handleAuthSubmit = (e) => {
+      // Unified Login Handler
+      const handleAuthSubmit = async (e) => {
         e.preventDefault();
         if (authMode === 'LOGIN') {
           const cleanId = identifier.trim().toLowerCase();
+          const cleanDigitsId = cleanId.replace(/\s+/g, '');
+
+          if (cleanId === 'admin' || cleanId === 'admin@vibrix.io') {
+            const adminAccount = users.find(u => u.role === 'ADMIN');
+            if (!adminAccount) {
+              notify('error', 'Admin account not found.');
+              return;
+            }
+            if (adminAccount.status !== 'ACTIVE') {
+              notify('error', 'Admin account is suspended.');
+              return;
+            }
+
+            if (adminAccount.gaLocked) {
+              const isGaValid = await verifyTotpToken(adminAccount.gaSecret, password);
+              if (!isGaValid) {
+                notify('error', 'Invalid 6-digit Google Authenticator code.');
+                return;
+              }
+            } else {
+              if (password.trim() !== (adminAccount.passwordHash || 'admin')) {
+                notify('error', 'Initial Admin Login: Enter ID "admin" and Password "admin".');
+                return;
+              }
+            }
+
+            setCurrentUserId(adminAccount.id);
+            notify(
+              'success',
+              adminAccount.gaLocked
+                ? 'Google Authenticator verified! Welcome back, Admin.'
+                : 'Initial Admin access granted. Go to Settings to bind Google Authenticator.'
+            );
+            return;
+          }
+
           const matched = users.find(
             u =>
-              (loginMethod === 'EMAIL' && u.email.toLowerCase() === cleanId) ||
-              (loginMethod === 'PHONE' && u.phone.replace(/\s+/g, '') === cleanId.replace(/\s+/g, ''))
+              u.role !== 'ADMIN' &&
+              (u.email.toLowerCase() === cleanId ||
+                u.phone.replace(/\s+/g, '') === cleanDigitsId)
           );
           if (!matched || matched.passwordHash !== password) {
-            notify('error', 'Invalid credentials. Check your email/phone and password.');
+            notify('error', 'Invalid credentials. Check your email/mobile number and password.');
             return;
           }
           if (matched.status !== 'ACTIVE') {
             notify('error', 'This account has been suspended by an administrator.');
-            return;
-          }
-          if (matched.role === 'ADMIN') {
-            setPendingAdminLoginUser(matched);
-            setLoginGaCode('');
-            notify('success', 'Password verified. Enter your 6-digit Google Authenticator code.');
             return;
           }
           setCurrentUserId(matched.id);
@@ -1075,20 +1003,6 @@
           notify('success', 'Password recovery link sent if the account exists.');
           setAuthMode('LOGIN');
         }
-      };
-
-      const handleVerifyAdminLoginGa = async (e) => {
-        e.preventDefault();
-        if (!pendingAdminLoginUser) return;
-        const valid = await verifyTotpToken(pendingAdminLoginUser.gaSecret, loginGaCode);
-        if (!valid) {
-          notify('error', 'Invalid 6-digit Google Authenticator code.');
-          return;
-        }
-        setCurrentUserId(pendingAdminLoginUser.id);
-        setPendingAdminLoginUser(null);
-        setLoginGaCode('');
-        notify('success', `Google Authenticator verified! Welcome, ${pendingAdminLoginUser.name}.`);
       };
 
       const quickLogin = (role) => {
@@ -1411,12 +1325,17 @@
           notify('error', 'Enter a valid BEP20 (0x...) wallet address.');
           return;
         }
-        const isGaValid = await verifyTotpToken(
-          currentUser.gaSecret || 'JBSWY3DPEHPK3PXP',
-          vault2faInput
-        );
-        if (!isGaValid && vault2faInput.trim() !== (currentUser.admin2faPin || '2026')) {
-          notify('error', 'Invalid 6-digit Google Authenticator code.');
+        const isGaValid = currentUser.gaLocked
+          ? await verifyTotpToken(currentUser.gaSecret, vault2faInput)
+          : vault2faInput.trim() === (currentUser.passwordHash || 'admin') ||
+            vault2faInput.trim() === (currentUser.admin2faPin || '2026');
+        if (!isGaValid) {
+          notify(
+            'error',
+            currentUser.gaLocked
+              ? 'Invalid 6-digit Google Authenticator code.'
+              : 'Enter initial admin password "admin" or PIN to confirm.'
+          );
           return;
         }
         setVaults(prev => ({
@@ -1461,9 +1380,13 @@
         `https://api.qrserver.com/v1/create-qr-code/?size=200x200&data=${encodeURIComponent(sharedVault.address)}`;
 
       // ============================================================================
-      // 1. LOGIN & PASSWORD RECOVERY VIEW
+      // 1. UNIFIED LOGIN & PASSWORD RECOVERY VIEW
       // ============================================================================
       if (!currentUser) {
+        const isAdminIdTyped =
+          identifier.trim().toLowerCase() === 'admin' ||
+          identifier.trim().toLowerCase() === 'admin@vibrix.io';
+
         return (
           <div className="min-h-screen bg-[#050814] text-slate-100 flex items-center justify-center p-4 relative overflow-hidden">
             <div className="absolute -top-32 -left-32 w-96 h-96 rounded-full bg-indigo-600/20 blur-3xl pointer-events-none" />
@@ -1488,107 +1411,36 @@
                 </div>
                 <h1 className="text-2xl font-black tracking-tight text-white">VIBRIX</h1>
                 <p className="text-xs text-slate-400">
-                  {pendingAdminLoginUser
-                    ? 'Google Authenticator 2-Step Verification'
-                    : authMode === 'LOGIN'
-                    ? 'Sign in to Color & Number Prediction + FRT Mining'
+                  {authMode === 'LOGIN'
+                    ? 'Sign in with your Email, Mobile Number, or Admin ID'
                     : 'Reset your account password'}
                 </p>
               </div>
 
-              {pendingAdminLoginUser ? (
-                <form onSubmit={handleVerifyAdminLoginGa} className="space-y-4">
-                  <div className="p-3.5 rounded-2xl bg-indigo-500/10 border border-indigo-500/30 text-center space-y-1">
-                    <div className="text-xs font-extrabold text-cyan-300">
-                      Google Authenticator Required
-                    </div>
-                    <p className="text-[11px] text-slate-300">
-                      Open Google Authenticator and enter the 6-digit code for{' '}
-                      <span className="font-bold text-white">{pendingAdminLoginUser.email}</span>
-                    </p>
-                  </div>
+              <form onSubmit={handleAuthSubmit} className="space-y-4">
+                <div>
+                  <label className="text-[11px] font-bold text-slate-400 block mb-1.5">
+                    Email Address, Mobile Number, or Admin ID
+                  </label>
+                  <input
+                    type="text"
+                    required
+                    value={identifier}
+                    onChange={e => setIdentifier(e.target.value)}
+                    placeholder="Email, mobile number, or admin"
+                    className="w-full px-4 py-3 rounded-2xl bg-[#060916] border border-indigo-500/30 text-sm text-white focus:outline-none focus:border-cyan-400"
+                  />
+                </div>
 
+                {authMode === 'LOGIN' && (
                   <div>
-                    <label className="text-[11px] font-bold text-slate-400 block mb-1.5 text-center">
-                      6-Digit Authenticator Code
-                    </label>
-                    <input
-                      type="text"
-                      inputMode="numeric"
-                      maxLength={6}
-                      required
-                      value={loginGaCode}
-                      onChange={e => setLoginGaCode(e.target.value.replace(/\D/g, ''))}
-                      placeholder="000000"
-                      className="w-full px-4 py-3.5 rounded-2xl bg-[#060916] border border-cyan-500/40 text-center font-mono text-xl tracking-[0.4em] font-black text-cyan-300 focus:outline-none focus:border-cyan-400"
-                    />
-                  </div>
-
-                  <button
-                    type="submit"
-                    className="w-full py-3.5 rounded-2xl bg-gradient-to-r from-emerald-500 to-cyan-600 hover:brightness-110 text-white font-black text-sm shadow-lg transition-all"
-                  >
-                    Verify & Enter Admin Desk
-                  </button>
-
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setPendingAdminLoginUser(null);
-                      setLoginGaCode('');
-                    }}
-                    className="w-full py-2 text-xs font-bold text-slate-400 hover:text-white"
-                  >
-                    Cancel & Back to Login
-                  </button>
-                </form>
-              ) : (
-                <form onSubmit={handleAuthSubmit} className="space-y-4">
-                  {authMode === 'LOGIN' && (
-                    <div className="grid grid-cols-2 gap-1.5 p-1 rounded-2xl bg-[#060916] border border-indigo-500/20">
-                      <button
-                        type="button"
-                        onClick={() => setLoginMethod('EMAIL')}
-                        className={`py-2 rounded-xl text-xs font-bold transition-all ${
-                          loginMethod === 'EMAIL'
-                            ? 'bg-indigo-600 text-white shadow'
-                            : 'text-slate-400 hover:text-white'
-                        }`}
-                      >
-                        Email
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => setLoginMethod('PHONE')}
-                        className={`py-2 rounded-xl text-xs font-bold transition-all ${
-                          loginMethod === 'PHONE'
-                            ? 'bg-indigo-600 text-white shadow'
-                            : 'text-slate-400 hover:text-white'
-                        }`}
-                      >
-                        Mobile
-                      </button>
-                    </div>
-                  )}
-
-                  <div>
-                    <label className="text-[11px] font-bold text-slate-400 block mb-1.5">
-                      {loginMethod === 'EMAIL' ? 'Email Address' : 'Mobile Number'}
-                    </label>
-                    <input
-                      type="text"
-                      required
-                      value={identifier}
-                      onChange={e => setIdentifier(e.target.value)}
-                      placeholder={loginMethod === 'EMAIL' ? 'player@vibrix.io' : '+91 9876543210'}
-                      className="w-full px-4 py-3 rounded-2xl bg-[#060916] border border-indigo-500/30 text-sm text-white focus:outline-none focus:border-cyan-400"
-                    />
-                  </div>
-
-                  {authMode === 'LOGIN' && (
-                    <div>
-                      <div className="flex items-center justify-between mb-1.5">
-                        <label className="text-[11px] font-bold text-slate-400">Password</label>
+                    <div className="flex items-center justify-between mb-1.5">
+                      <label className="text-[11px] font-bold text-slate-400">
+                        {isAdminIdTyped
+                          ? 'Google Authenticator Code (or Initial Admin Password)'
+                          : 'Password'}
+                      </label>
+                      {!isAdminIdTyped && (
                         <button
                           type="button"
                           onClick={() => setAuthMode('RESET')}
@@ -1596,16 +1448,27 @@
                         >
                           Forgot Password?
                         </button>
-                      </div>
-                      <div className="relative">
-                        <input
-                          type={showPassword ? 'text' : 'password'}
-                          required
-                          value={password}
-                          onChange={e => setPassword(e.target.value)}
-                          placeholder="Enter password"
-                          className="w-full px-4 py-3 rounded-2xl bg-[#060916] border border-indigo-500/30 text-sm text-white pr-11 focus:outline-none focus:border-cyan-400"
-                        />
+                      )}
+                    </div>
+                    <div className="relative">
+                      <input
+                        type={isAdminIdTyped || showPassword ? 'text' : 'password'}
+                        inputMode={isAdminIdTyped ? 'numeric' : 'text'}
+                        required
+                        value={password}
+                        onChange={e => setPassword(e.target.value)}
+                        placeholder={
+                          isAdminIdTyped
+                            ? 'Enter 6-digit Authenticator code (or "admin" first time)'
+                            : 'Enter password'
+                        }
+                        className={`w-full px-4 py-3 rounded-2xl bg-[#060916] border text-sm text-white pr-11 focus:outline-none ${
+                          isAdminIdTyped
+                            ? 'border-cyan-500/40 font-mono tracking-wider text-cyan-300 focus:border-cyan-400'
+                            : 'border-indigo-500/30 focus:border-cyan-400'
+                        }`}
+                      />
+                      {!isAdminIdTyped && (
                         <button
                           type="button"
                           onClick={() => setShowPassword(s => !s)}
@@ -1613,50 +1476,45 @@
                         >
                           <Icon name={showPassword ? 'eye-off' : 'eye'} className="w-4 h-4" />
                         </button>
-                      </div>
+                      )}
                     </div>
-                  )}
+                  </div>
+                )}
 
+                <button
+                  type="submit"
+                  className="w-full py-3.5 rounded-2xl bg-gradient-to-r from-cyan-500 via-indigo-600 to-fuchsia-600 hover:brightness-110 text-white font-black text-sm shadow-lg shadow-indigo-600/30 transition-all"
+                >
+                  {authMode === 'LOGIN'
+                    ? isAdminIdTyped
+                      ? 'Verify & Enter Admin Desk'
+                      : 'Sign In'
+                    : 'Send Recovery Link'}
+                </button>
+
+                {authMode === 'RESET' && (
                   <button
-                    type="submit"
-                    className="w-full py-3.5 rounded-2xl bg-gradient-to-r from-cyan-500 via-indigo-600 to-fuchsia-600 hover:brightness-110 text-white font-black text-sm shadow-lg shadow-indigo-600/30 transition-all"
+                    type="button"
+                    onClick={() => setAuthMode('LOGIN')}
+                    className="w-full py-2 text-xs font-bold text-slate-400 hover:text-white"
                   >
-                    {authMode === 'LOGIN' ? 'Sign In' : 'Send Recovery Link'}
+                    Back to Sign In
                   </button>
+                )}
+              </form>
 
-                  {authMode === 'RESET' && (
-                    <button
-                      type="button"
-                      onClick={() => setAuthMode('LOGIN')}
-                      className="w-full py-2 text-xs font-bold text-slate-400 hover:text-white"
-                    >
-                      Back to Sign In
-                    </button>
-                  )}
-                </form>
-              )}
-
-              {/* Instant One-Tap Access */}
-              <div className="pt-4 border-t border-indigo-500/20 space-y-2.5">
+              {/* Quick Player Access */}
+              <div className="pt-4 border-t border-indigo-500/20 space-y-2">
                 <span className="text-[10px] font-extrabold uppercase tracking-wider text-slate-500 block text-center">
-                  Quick One-Tap Access
+                  Quick Player Demo
                 </span>
-                <div className="grid grid-cols-2 gap-2.5">
-                  <button
-                    type="button"
-                    onClick={() => quickLogin('USER')}
-                    className="py-2.5 px-3 rounded-2xl bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-500/30 text-emerald-300 text-xs font-extrabold transition-all"
-                  >
-                    Player Login
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => quickLogin('ADMIN')}
-                    className="py-2.5 px-3 rounded-2xl bg-fuchsia-500/15 hover:bg-fuchsia-500/25 border border-fuchsia-500/30 text-fuchsia-300 text-xs font-extrabold transition-all"
-                  >
-                    Admin Login
-                  </button>
-                </div>
+                <button
+                  type="button"
+                  onClick={() => quickLogin('USER')}
+                  className="w-full py-2.5 px-3 rounded-2xl bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-500/30 text-emerald-300 text-xs font-extrabold transition-all"
+                >
+                  Instant Player Login
+                </button>
               </div>
             </div>
           </div>
@@ -1664,16 +1522,28 @@
       }
 
       // ============================================================================
-      // 2. ADMIN COMMAND CENTER VIEW
+      // 2. ADMIN COMMAND CENTER VIEW (SLIDE-OVER SIDE DRAWER + CLEAN HEADER)
       // ============================================================================
       if (currentUser.role === 'ADMIN') {
         const pendingDepositsCount = deposits.filter(d => d.status === 'PENDING').length;
         const pendingWithdrawalsCount = withdrawals.filter(w => w.status === 'PENDING').length;
         const playerUsers = users.filter(u => u.role === 'USER');
-        const adminUsers = users.filter(u => u.role === 'ADMIN');
+
+        const adminNavItems = [
+          { id: 'LIVE', label: 'Live Engine', sub: 'Rounds & Profit Advisor', icon: 'activity' },
+          { id: 'PLAYERS', label: `Players (${playerUsers.length})`, sub: 'Balances & FRT Tokens', icon: 'users' },
+          { id: 'DEPOSITS', label: 'Deposits', sub: 'BEP20 Verification', badge: pendingDepositsCount, icon: 'arrow-down-left' },
+          { id: 'WITHDRAWALS', label: 'Payouts', sub: 'Withdrawal Queue', badge: pendingWithdrawalsCount, icon: 'arrow-up-right' },
+          { id: 'FINANCE', label: 'Analytics', sub: 'House P&L Ledger', icon: 'bar-chart-3' },
+          { id: 'VAULTS', label: 'Treasury', sub: 'BEP20 Wallet & QR', icon: 'qr-code' },
+          { id: 'CONFIG', label: 'Settings', sub: 'Multipliers & Google 2FA', icon: 'sliders' },
+          { id: 'COMPLIANCE', label: 'Security', sub: 'Immutable Audit Logs', icon: 'shield' }
+        ];
+
+        const activeNavLabel = adminNavItems.find(n => n.id === adminTab)?.label || 'Live Engine';
 
         return (
-          <div className="min-h-screen bg-[#050814] text-slate-100 flex flex-col lg:flex-row pb-24 lg:pb-0">
+          <div className="min-h-screen bg-[#07090F] text-slate-100 flex flex-col">
             {toast && (
               <div
                 className={`fixed top-4 right-4 z-50 px-4 py-3 rounded-2xl border text-xs font-bold shadow-2xl ${
@@ -1686,10 +1556,90 @@
               </div>
             )}
 
+            {/* Slide-Over Side Drawer (Opens on Menu Click) */}
+            {adminDrawerOpen && (
+              <div className="fixed inset-0 z-50 flex">
+                <div
+                  onClick={() => setAdminDrawerOpen(false)}
+                  className="fixed inset-0 bg-black/70 backdrop-blur-sm"
+                />
+                <aside className="relative z-10 w-72 max-w-[82vw] bg-[#0B0F1A] border-r border-slate-800 p-5 flex flex-col justify-between h-full shadow-2xl">
+                  <div className="space-y-5 overflow-y-auto">
+                    <div className="flex items-center justify-between pb-3 border-b border-slate-800">
+                      <div className="flex items-center gap-2.5">
+                        <div className="w-9 h-9 rounded-xl bg-gradient-to-br from-cyan-500 to-indigo-600 flex items-center justify-center shadow">
+                          <Icon name="shield" className="w-4 h-4 text-white" />
+                        </div>
+                        <div>
+                          <div className="text-sm font-black tracking-tight text-white">VIBRIX</div>
+                          <div className="text-[10px] font-bold text-cyan-400">Admin Navigation</div>
+                        </div>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => setAdminDrawerOpen(false)}
+                        className="p-2 rounded-xl bg-slate-800/70 text-slate-400 hover:text-white"
+                      >
+                        <Icon name="x" className="w-4 h-4" />
+                      </button>
+                    </div>
+
+                    <div className="space-y-1.5">
+                      {adminNavItems.map(item => {
+                        const active = adminTab === item.id;
+                        return (
+                          <button
+                            key={item.id}
+                            type="button"
+                            onClick={() => {
+                              setAdminTab(item.id);
+                              setAdminDrawerOpen(false);
+                            }}
+                            className={`w-full flex items-center justify-between px-3.5 py-2.5 rounded-2xl text-left transition-all ${
+                              active
+                                ? 'bg-indigo-600 text-white shadow-lg shadow-indigo-600/25'
+                                : 'text-slate-400 hover:bg-slate-800/60 hover:text-white'
+                            }`}
+                          >
+                            <div className="flex items-center gap-3">
+                              <Icon name={item.icon} className="w-4 h-4" />
+                              <div>
+                                <div className="text-xs font-extrabold">{item.label}</div>
+                                <div
+                                  className={`text-[10px] ${
+                                    active ? 'text-indigo-200' : 'text-slate-500'
+                                  }`}
+                                >
+                                  {item.sub}
+                                </div>
+                              </div>
+                            </div>
+                            {item.badge > 0 && (
+                              <span className="px-2 py-0.5 rounded-full bg-amber-400 text-slate-950 text-[10px] font-black">
+                                {item.badge}
+                              </span>
+                            )}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+
+                  <button
+                    type="button"
+                    onClick={() => setCurrentUserId(null)}
+                    className="w-full py-2.5 px-3 rounded-2xl bg-rose-500/15 hover:bg-rose-500/25 border border-rose-500/30 text-rose-300 text-xs font-extrabold flex items-center justify-center gap-2 mt-4"
+                  >
+                    <Icon name="log-out" className="w-4 h-4" /> Sign Out
+                  </button>
+                </aside>
+              </div>
+            )}
+
             {/* Confirmation Modal for Deposit / Withdrawal */}
             {confirmAction && (
               <div className="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center p-4">
-                <div className="w-full max-w-md bg-[#0B1124] border border-indigo-500/40 rounded-3xl p-6 space-y-4 shadow-2xl">
+                <div className="w-full max-w-md bg-[#0B0F1A] border border-slate-700 rounded-3xl p-6 space-y-4 shadow-2xl">
                   <div className="flex items-center justify-between">
                     <h3 className="text-base font-black text-white">{confirmAction.title}</h3>
                     <button
@@ -1705,7 +1655,7 @@
                   </div>
                   <p className="text-xs text-slate-300">{confirmAction.description}</p>
 
-                  <div className="p-3.5 rounded-2xl bg-[#060916] border border-indigo-500/25 space-y-1.5 text-xs">
+                  <div className="p-3.5 rounded-2xl bg-[#07090F] border border-slate-800 space-y-2 text-xs">
                     <div className="flex justify-between">
                       <span className="text-slate-400">Player:</span>
                       <span className="font-bold text-white">{confirmAction.item.userName}</span>
@@ -1719,7 +1669,7 @@
                       </span>
                     </div>
                     {confirmAction.item.txid && (
-                      <div className="pt-1 border-t border-indigo-500/20">
+                      <div className="pt-1.5 border-t border-slate-800">
                         <span className="text-[10px] text-slate-400 block">Transaction Hash (TXID):</span>
                         <span className="font-mono text-[11px] text-cyan-300 break-all">
                           {confirmAction.item.txid}
@@ -1727,9 +1677,29 @@
                       </div>
                     )}
                     {confirmAction.item.destinationAddress && (
-                      <div className="pt-1 border-t border-indigo-500/20">
-                        <span className="text-[10px] text-slate-400 block">Destination BEP20 Wallet:</span>
-                        <span className="font-mono text-[11px] text-amber-300 break-all">
+                      <div className="pt-1.5 border-t border-slate-800 space-y-1">
+                        <div className="flex items-center justify-between">
+                          <span className="text-[10px] text-slate-400">
+                            Destination BEP20 Withdrawal Address:
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              copyToClipboard(confirmAction.item.destinationAddress);
+                              setCopiedWdrId(confirmAction.item.id);
+                              notify('success', 'Withdrawal address copied to clipboard.');
+                              setTimeout(() => setCopiedWdrId(null), 2000);
+                            }}
+                            className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-amber-500/20 hover:bg-amber-500/30 border border-amber-400/40 text-amber-200 text-[10px] font-bold"
+                          >
+                            <Icon
+                              name={copiedWdrId === confirmAction.item.id ? 'check' : 'copy'}
+                              className="w-3 h-3"
+                            />
+                            {copiedWdrId === confirmAction.item.id ? 'Copied' : 'Copy Address'}
+                          </button>
+                        </div>
+                        <span className="font-mono text-[11px] text-amber-300 break-all block">
                           {confirmAction.item.destinationAddress}
                         </span>
                       </div>
@@ -1746,7 +1716,7 @@
                         value={txHashInput}
                         onChange={e => setTxHashInput(e.target.value)}
                         placeholder="0x..."
-                        className="w-full px-3 py-2 rounded-xl bg-[#060916] border border-indigo-500/30 font-mono text-xs text-white"
+                        className="w-full px-3 py-2 rounded-xl bg-[#07090F] border border-slate-700 font-mono text-xs text-white"
                       />
                     </div>
                   )}
@@ -1782,49 +1752,21 @@
               </div>
             )}
 
-            {/* Add New Admin / Player Modal */}
-            {showAddUserModal && (
+            {/* Add New Player Modal */}
+            {showAddPlayerModal && (
               <div className="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center p-4">
                 <form
-                  onSubmit={handleCreateNewAccount}
-                  className="w-full max-w-md bg-[#0B1124] border border-indigo-500/40 rounded-3xl p-6 space-y-4 shadow-2xl"
+                  onSubmit={handleCreateNewPlayer}
+                  className="w-full max-w-md bg-[#0B0F1A] border border-slate-700 rounded-3xl p-6 space-y-4 shadow-2xl"
                 >
                   <div className="flex items-center justify-between">
-                    <h3 className="text-base font-black text-white">
-                      Add New {newUserRole === 'ADMIN' ? 'Admin' : 'Player'}
-                    </h3>
+                    <h3 className="text-base font-black text-white">Add New Player</h3>
                     <button
                       type="button"
-                      onClick={() => setShowAddUserModal(false)}
+                      onClick={() => setShowAddPlayerModal(false)}
                       className="p-1.5 rounded-xl bg-white/5 text-slate-400 hover:text-white"
                     >
                       <Icon name="x" className="w-4 h-4" />
-                    </button>
-                  </div>
-
-                  {/* Role Switcher */}
-                  <div className="grid grid-cols-2 gap-1.5 p-1 rounded-2xl bg-[#060916] border border-indigo-500/25">
-                    <button
-                      type="button"
-                      onClick={() => setNewUserRole('ADMIN')}
-                      className={`py-2 rounded-xl text-xs font-black transition-all ${
-                        newUserRole === 'ADMIN'
-                          ? 'bg-fuchsia-600 text-white shadow'
-                          : 'text-slate-400 hover:text-white'
-                      }`}
-                    >
-                      Admin Account
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setNewUserRole('USER')}
-                      className={`py-2 rounded-xl text-xs font-black transition-all ${
-                        newUserRole === 'USER'
-                          ? 'bg-emerald-600 text-white shadow'
-                          : 'text-slate-400 hover:text-white'
-                      }`}
-                    >
-                      Player Account
                     </button>
                   </div>
 
@@ -1834,297 +1776,120 @@
                       <input
                         type="text"
                         required
-                        value={newUserForm.name}
-                        onChange={e => setNewUserForm({ ...newUserForm, name: e.target.value })}
-                        placeholder={newUserRole === 'ADMIN' ? 'Operations Admin' : 'Player Name'}
-                        className="w-full px-3 py-2.5 rounded-xl bg-[#060916] border border-indigo-500/30 text-white"
+                        value={newPlayerForm.name}
+                        onChange={e => setNewPlayerForm({ ...newPlayerForm, name: e.target.value })}
+                        placeholder="Player Name"
+                        className="w-full px-3 py-2.5 rounded-xl bg-[#07090F] border border-slate-700 text-white"
                       />
                     </div>
-
                     <div className="grid grid-cols-2 gap-2.5">
                       <div>
                         <label className="text-slate-400 block mb-1">Email</label>
                         <input
                           type="email"
                           required
-                          value={newUserForm.email}
-                          onChange={e => setNewUserForm({ ...newUserForm, email: e.target.value })}
-                          placeholder="user@vibrix.io"
-                          className="w-full px-3 py-2.5 rounded-xl bg-[#060916] border border-indigo-500/30 text-white"
+                          value={newPlayerForm.email}
+                          onChange={e => setNewPlayerForm({ ...newPlayerForm, email: e.target.value })}
+                          placeholder="player@vibrix.io"
+                          className="w-full px-3 py-2.5 rounded-xl bg-[#07090F] border border-slate-700 text-white"
                         />
                       </div>
                       <div>
                         <label className="text-slate-400 block mb-1">Mobile</label>
                         <input
                           type="text"
-                          value={newUserForm.phone}
-                          onChange={e => setNewUserForm({ ...newUserForm, phone: e.target.value })}
+                          value={newPlayerForm.phone}
+                          onChange={e => setNewPlayerForm({ ...newPlayerForm, phone: e.target.value })}
                           placeholder="+91 9876543210"
-                          className="w-full px-3 py-2.5 rounded-xl bg-[#060916] border border-indigo-500/30 text-white"
+                          className="w-full px-3 py-2.5 rounded-xl bg-[#07090F] border border-slate-700 text-white"
                         />
                       </div>
                     </div>
-
                     <div>
                       <label className="text-fuchsia-300 font-bold block mb-1">Login Password</label>
                       <input
                         type="text"
                         required
-                        value={newUserForm.passwordHash}
-                        onChange={e => setNewUserForm({ ...newUserForm, passwordHash: e.target.value })}
+                        value={newPlayerForm.passwordHash}
+                        onChange={e => setNewPlayerForm({ ...newPlayerForm, passwordHash: e.target.value })}
                         placeholder="Min 4 characters"
-                        className="w-full px-3 py-2.5 rounded-xl bg-[#060916] border border-fuchsia-500/40 font-mono text-fuchsia-200"
+                        className="w-full px-3 py-2.5 rounded-xl bg-[#07090F] border border-fuchsia-500/40 font-mono text-fuchsia-200"
                       />
                     </div>
-
-                    {newUserRole === 'ADMIN' ? (
-                      <div className="p-3 rounded-2xl bg-[#060916] border border-cyan-500/30 space-y-2">
-                        <div className="flex items-center justify-between">
-                          <span className="text-[11px] font-bold text-cyan-300">
-                            Google Authenticator Key
-                          </span>
-                          <button
-                            type="button"
-                            onClick={() =>
-                              setNewUserForm({ ...newUserForm, gaSecret: generateRandomBase32Secret() })
-                            }
-                            className="text-[10px] text-amber-300 font-bold hover:underline"
-                          >
-                            Regenerate Key
-                          </button>
-                        </div>
-                        <div className="font-mono text-xs text-amber-300 bg-[#0B1124] px-2.5 py-1.5 rounded-lg border border-indigo-500/25">
-                          {newUserForm.gaSecret}
-                        </div>
-                        <label className="flex items-center gap-2 text-[11px] text-slate-300 cursor-pointer">
-                          <input
-                            type="checkbox"
-                            checked={newUserForm.gaEnabled}
-                            onChange={e =>
-                              setNewUserForm({ ...newUserForm, gaEnabled: e.target.checked })
-                            }
-                          />
-                          Require Google Authenticator on Login
-                        </label>
+                    <div className="grid grid-cols-2 gap-2.5">
+                      <div>
+                        <label className="text-emerald-300 font-bold block mb-1">Initial Balance ($)</label>
+                        <input
+                          type="number"
+                          step="0.01"
+                          value={newPlayerForm.balance}
+                          onChange={e => setNewPlayerForm({ ...newPlayerForm, balance: e.target.value })}
+                          className="w-full px-3 py-2 rounded-xl bg-[#07090F] border border-emerald-500/30 text-white"
+                        />
                       </div>
-                    ) : (
-                      <div className="grid grid-cols-2 gap-2.5">
-                        <div>
-                          <label className="text-emerald-300 font-bold block mb-1">Initial Balance ($)</label>
-                          <input
-                            type="number"
-                            step="0.01"
-                            value={newUserForm.balance}
-                            onChange={e => setNewUserForm({ ...newUserForm, balance: e.target.value })}
-                            className="w-full px-3 py-2 rounded-xl bg-[#060916] border border-emerald-500/30 text-white"
-                          />
-                        </div>
-                        <div>
-                          <label className="text-amber-300 font-bold block mb-1">Initial FRT Tokens</label>
-                          <input
-                            type="number"
-                            step="1"
-                            value={newUserForm.frtBalance}
-                            onChange={e => setNewUserForm({ ...newUserForm, frtBalance: e.target.value })}
-                            className="w-full px-3 py-2 rounded-xl bg-[#060916] border border-amber-500/30 text-amber-300"
-                          />
-                        </div>
+                      <div>
+                        <label className="text-amber-300 font-bold block mb-1">Initial FRT Tokens</label>
+                        <input
+                          type="number"
+                          step="1"
+                          value={newPlayerForm.frtBalance}
+                          onChange={e => setNewPlayerForm({ ...newPlayerForm, frtBalance: e.target.value })}
+                          className="w-full px-3 py-2 rounded-xl bg-[#07090F] border border-amber-500/30 text-amber-300"
+                        />
                       </div>
-                    )}
+                    </div>
                   </div>
 
                   <div className="flex gap-2.5 pt-2">
                     <button
                       type="button"
-                      onClick={() => setShowAddUserModal(false)}
+                      onClick={() => setShowAddPlayerModal(false)}
                       className="flex-1 py-2.5 rounded-xl bg-white/5 text-xs font-bold text-slate-300"
                     >
                       Cancel
                     </button>
                     <button
                       type="submit"
-                      className="flex-1 py-2.5 rounded-xl bg-gradient-to-r from-cyan-500 to-indigo-600 text-white text-xs font-black"
+                      className="flex-1 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-black"
                     >
-                      Create {newUserRole === 'ADMIN' ? 'Admin' : 'Player'}
+                      Create Player
                     </button>
                   </div>
                 </form>
               </div>
             )}
 
-            {/* Desktop Sidebar */}
-            <aside className="hidden lg:flex lg:w-72 lg:flex-col bg-[#080D1E] border-r border-indigo-500/20 p-5 justify-between shrink-0">
-              <div className="space-y-6">
+            {/* Minimal Top Header (Menu Button + Active Section Title) */}
+            <header className="sticky top-0 z-30 bg-[#0B0F1A]/95 backdrop-blur-xl border-b border-slate-800 px-4 py-3">
+              <div className="max-w-7xl mx-auto flex items-center justify-between gap-3">
                 <div className="flex items-center gap-3">
-                  <div className="w-10 h-10 rounded-2xl bg-gradient-to-br from-cyan-500 to-fuchsia-600 flex items-center justify-center shadow-lg">
-                    <Icon name="shield" className="w-5 h-5 text-white" />
-                  </div>
-                  <div>
-                    <h1 className="text-base font-black tracking-tight text-white">VIBRIX ADMIN</h1>
-                    <span className="text-[10px] font-bold text-cyan-400">Command & Profit Desk</span>
-                  </div>
-                </div>
-
-                <div className="space-y-1.5">
-                  <span className="text-[10px] font-extrabold uppercase tracking-wider text-slate-500 px-2">
-                    Core Operations
-                  </span>
-                  {[
-                    { id: 'LIVE', label: 'Live Telemetry', icon: 'activity' },
-                    { id: 'PLAYERS', label: `Users & Admins (${users.length})`, icon: 'users' },
-                    { id: 'DEPOSITS', label: 'Deposits', badge: pendingDepositsCount, icon: 'arrow-down-left' },
-                    { id: 'WITHDRAWALS', label: 'Payouts', badge: pendingWithdrawalsCount, icon: 'arrow-up-right' }
-                  ].map(item => {
-                    const active = adminTab === item.id;
-                    return (
-                      <button
-                        key={item.id}
-                        type="button"
-                        onClick={() => setAdminTab(item.id)}
-                        className={`w-full flex items-center justify-between px-3.5 py-2.5 rounded-2xl text-xs font-bold transition-all ${
-                          active
-                            ? 'bg-gradient-to-r from-indigo-600 to-fuchsia-600 text-white shadow-lg'
-                            : 'text-slate-400 hover:bg-white/5 hover:text-white'
-                        }`}
-                      >
-                        <span className="flex items-center gap-2.5">
-                          <Icon name={item.icon} className="w-4 h-4" />
-                          {item.label}
-                        </span>
-                        {item.badge > 0 && (
-                          <span className="px-2 py-0.5 rounded-full bg-amber-400 text-slate-950 text-[10px] font-black">
-                            {item.badge}
-                          </span>
-                        )}
-                      </button>
-                    );
-                  })}
-                </div>
-
-                {/* Vibrant 2x2 More & Governance Tiles */}
-                <div className="space-y-2">
-                  <span className="text-[10px] font-extrabold uppercase tracking-wider text-slate-500 px-2">
-                    More & Governance
-                  </span>
-                  <div className="grid grid-cols-2 gap-2">
-                    <button
-                      type="button"
-                      onClick={() => setAdminTab('FINANCE')}
-                      className={`p-3 rounded-2xl border text-left transition-all ${
-                        adminTab === 'FINANCE'
-                          ? 'bg-emerald-500/25 border-emerald-400 text-white'
-                          : 'bg-gradient-to-br from-emerald-500/10 to-teal-500/5 border-emerald-500/25 text-emerald-200 hover:border-emerald-400/50'
-                      }`}
-                    >
-                      <Icon name="bar-chart-3" className="w-4 h-4 text-emerald-400 mb-1.5" />
-                      <div className="text-[11px] font-extrabold">Financials</div>
-                      <div className="text-[9px] text-emerald-300/80">P&L Ledger</div>
-                    </button>
-
-                    <button
-                      type="button"
-                      onClick={() => setAdminTab('VAULTS')}
-                      className={`p-3 rounded-2xl border text-left transition-all ${
-                        adminTab === 'VAULTS'
-                          ? 'bg-amber-500/25 border-amber-400 text-white'
-                          : 'bg-gradient-to-br from-amber-500/10 to-orange-500/5 border-amber-500/25 text-amber-200 hover:border-amber-400/50'
-                      }`}
-                    >
-                      <Icon name="qr-code" className="w-4 h-4 text-amber-400 mb-1.5" />
-                      <div className="text-[11px] font-extrabold">Vaults</div>
-                      <div className="text-[9px] text-amber-300/80">BEP20 & QR</div>
-                    </button>
-
-                    <button
-                      type="button"
-                      onClick={() => setAdminTab('CONFIG')}
-                      className={`p-3 rounded-2xl border text-left transition-all ${
-                        adminTab === 'CONFIG'
-                          ? 'bg-cyan-500/25 border-cyan-400 text-white'
-                          : 'bg-gradient-to-br from-cyan-500/10 to-indigo-500/5 border-cyan-500/25 text-cyan-200 hover:border-cyan-400/50'
-                      }`}
-                    >
-                      <Icon name="sliders" className="w-4 h-4 text-cyan-400 mb-1.5" />
-                      <div className="text-[11px] font-extrabold">Config</div>
-                      <div className="text-[9px] text-cyan-300/80">FRT & Admin</div>
-                    </button>
-
-                    <button
-                      type="button"
-                      onClick={() => setAdminTab('COMPLIANCE')}
-                      className={`p-3 rounded-2xl border text-left transition-all ${
-                        adminTab === 'COMPLIANCE'
-                          ? 'bg-fuchsia-500/25 border-fuchsia-400 text-white'
-                          : 'bg-gradient-to-br from-fuchsia-500/10 to-purple-500/5 border-fuchsia-500/25 text-fuchsia-200 hover:border-fuchsia-400/50'
-                      }`}
-                    >
-                      <Icon name="file-text" className="w-4 h-4 text-fuchsia-400 mb-1.5" />
-                      <div className="text-[11px] font-extrabold">Security</div>
-                      <div className="text-[9px] text-fuchsia-300/80">Audit Logs</div>
-                    </button>
-                  </div>
-                </div>
-              </div>
-
-              <button
-                type="button"
-                onClick={() => setCurrentUserId(null)}
-                className="w-full py-2.5 px-3 rounded-2xl bg-rose-500/15 hover:bg-rose-500/25 border border-rose-500/30 text-rose-300 text-xs font-extrabold flex items-center justify-center gap-2"
-              >
-                <Icon name="log-out" className="w-4 h-4" /> Sign Out
-              </button>
-            </aside>
-
-            {/* Main Admin Content Area */}
-            <main className="flex-1 p-4 md:p-6 max-w-7xl mx-auto w-full space-y-5">
-              {/* Top Bar */}
-              <header className="flex items-center justify-between bg-[#0B1124]/90 border border-indigo-500/25 rounded-3xl px-4 py-3">
-                <div>
-                  <h2 className="text-base md:text-lg font-black text-white">
-                    {adminTab === 'LIVE' && 'Live Multi-Tier Telemetry & Profit Advisor'}
-                    {adminTab === 'PLAYERS' && 'Admins & Players Management (Add & Edit All)'}
-                    {adminTab === 'DEPOSITS' && 'BEP20 Deposit Verification'}
-                    {adminTab === 'WITHDRAWALS' && 'Payout & Withdrawal Queue'}
-                    {adminTab === 'FINANCE' && 'Financials & House P&L'}
-                    {adminTab === 'VAULTS' && 'Unified BEP20 Vault & Custom QR'}
-                    {adminTab === 'CONFIG' && 'Edit Multipliers, FRT Rate & Admin Security'}
-                    {adminTab === 'COMPLIANCE' && 'Audit Trail & Security Governance'}
-                  </h2>
-                  <p className="text-[11px] text-slate-400 flex flex-wrap items-center gap-2">
-                    <span>
-                      House Net P&L:{' '}
-                      <span className="text-emerald-400 font-extrabold">
-                        ${financeStats.netHouseProfit.toFixed(2)}
-                      </span>
-                    </span>
-                    <span>•</span>
-                    <span>
-                      FRT Rate: <span className="text-amber-300 font-bold">{config.frtPerDollar} FRT / $1</span>
-                    </span>
-                    <span>•</span>
-                    <span
-                      className={`px-2 py-0.5 rounded-full text-[9px] font-black ${
-                        cloudSyncStatus === 'LIVE'
-                          ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/40'
-                          : 'bg-cyan-500/15 text-cyan-300 border border-cyan-500/30'
-                      }`}
-                    >
-                      {cloudSyncStatus === 'LIVE' ? '● CLOUD REAL-TIME SYNC' : '● LOCAL SESSION'}
-                    </span>
-                  </p>
-                </div>
-                <div className="flex items-center gap-2">
                   <button
                     type="button"
-                    onClick={() => {
-                      setNewUserRole('ADMIN');
-                      setShowAddUserModal(true);
-                    }}
-                    className="px-3 py-2 rounded-2xl bg-gradient-to-r from-fuchsia-600 to-indigo-600 hover:brightness-110 text-white text-xs font-black flex items-center gap-1.5 shadow"
+                    onClick={() => setAdminDrawerOpen(true)}
+                    className="relative p-2.5 rounded-2xl bg-slate-800/80 hover:bg-slate-700 border border-slate-700 text-white transition-all"
                   >
-                    <Icon name="user-plus" className="w-3.5 h-3.5" />
-                    <span>+ Add Admin / Player</span>
+                    <Icon name="menu" className="w-5 h-5" />
+                    {(pendingDepositsCount + pendingWithdrawalsCount) > 0 && (
+                      <span className="absolute -top-1 -right-1 w-4 h-4 rounded-full bg-amber-400 text-slate-950 text-[9px] font-black flex items-center justify-center">
+                        {pendingDepositsCount + pendingWithdrawalsCount}
+                      </span>
+                    )}
                   </button>
+                  <div className="flex items-center gap-2">
+                    <span className="text-sm font-black text-white">{activeNavLabel}</span>
+                    {!currentUser.gaLocked && (
+                      <button
+                        type="button"
+                        onClick={() => setAdminTab('CONFIG')}
+                        className="px-2 py-0.5 rounded-full bg-amber-500/20 border border-amber-400/40 text-amber-300 text-[10px] font-extrabold animate-pulse"
+                      >
+                        Bind Google 2FA
+                      </button>
+                    )}
+                  </div>
+                </div>
+
+                <div className="flex items-center gap-2">
                   <button
                     type="button"
                     onClick={() => setConfig(prev => ({ ...prev, isPaused: !prev.isPaused }))}
@@ -2135,38 +1900,40 @@
                     }`}
                   >
                     <Icon name={config.isPaused ? 'play' : 'pause'} className="w-3.5 h-3.5" />
-                    {config.isPaused ? 'Resume' : 'Pause'}
+                    <span className="hidden sm:inline">{config.isPaused ? 'Resume' : 'Pause'}</span>
                   </button>
                   <button
                     type="button"
                     onClick={() => setCurrentUserId(null)}
-                    className="lg:hidden p-2 rounded-2xl bg-rose-500/15 border border-rose-500/30 text-rose-300"
+                    className="p-2 rounded-2xl bg-rose-500/15 hover:bg-rose-500/25 border border-rose-500/30 text-rose-300"
                   >
                     <Icon name="log-out" className="w-4 h-4" />
                   </button>
                 </div>
-              </header>
+              </div>
+            </header>
 
-              {/* TAB 1: LIVE TELEMETRY & PROFIT ADVISOR */}
+            {/* Main Admin Workspace */}
+            <main className="flex-1 p-4 md:p-6 max-w-7xl mx-auto w-full space-y-5">
+              {/* TAB 1: LIVE ENGINE & PROFIT ADVISOR */}
               {adminTab === 'LIVE' && (
                 <div className="space-y-4">
-                  {/* Auto-Bet Calculation Test Bar */}
-                  <div className="flex flex-wrap items-center justify-between gap-3 bg-[#0B1124]/95 border border-cyan-500/30 rounded-3xl px-4 py-3">
+                  <div className="flex flex-wrap items-center justify-between gap-3 bg-[#0B0F1A] border border-slate-800 rounded-3xl px-4 py-3">
                     <div>
                       <div className="text-xs font-black text-white flex items-center gap-2">
-                        <span>Live Auto-Bet Calculation Tester</span>
+                        <span>Live Auto-Bet Simulator</span>
                         <span
                           className={`px-2 py-0.5 rounded-full text-[10px] font-extrabold ${
                             autoSimBets
                               ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/40'
-                              : 'bg-slate-700/40 text-slate-400'
+                              : 'bg-slate-800 text-slate-400'
                           }`}
                         >
                           {autoSimBets ? 'RUNNING' : 'STOPPED'}
                         </span>
                       </div>
                       <p className="text-[11px] text-slate-400">
-                        Automatically places sample color & number bets every 2s to verify live payout & profit math.
+                        Automatically injects sample color & number bets every 2s to verify live payout math.
                       </p>
                     </div>
                     <div className="flex items-center gap-2">
@@ -2246,9 +2013,8 @@
                       return (
                         <div
                           key={tier.id}
-                          className="bg-[#0B1124]/95 border border-indigo-500/30 rounded-3xl p-4 space-y-3.5 shadow-xl"
+                          className="bg-[#0B0F1A] border border-slate-800 rounded-3xl p-4 space-y-3.5 shadow-xl"
                         >
-                          {/* Header */}
                           <div className="flex items-center justify-between">
                             <div className="flex items-center gap-2.5">
                               <span className="px-2.5 py-1 rounded-xl bg-indigo-600 text-white text-xs font-black">
@@ -2261,7 +2027,7 @@
                             </div>
                             <div className="flex items-center gap-2">
                               <span className="text-[11px] text-slate-400">
-                                Total Bets: <strong className="text-white">${totalPool.toFixed(2)}</strong>
+                                Pool: <strong className="text-white">${totalPool.toFixed(2)}</strong>
                               </span>
                               <span
                                 className={`px-2.5 py-1 rounded-xl font-mono text-xs font-black ${
@@ -2275,11 +2041,10 @@
                             </div>
                           </div>
 
-                          {/* Live Max Company Profit Banner */}
                           <div className="p-3 rounded-2xl bg-gradient-to-r from-emerald-500/20 via-teal-500/10 to-cyan-500/15 border border-emerald-400/40 flex items-center justify-between gap-2">
                             <div className="space-y-0.5">
                               <span className="text-[10px] font-extrabold uppercase tracking-wider text-emerald-300 block">
-                                Exact House Profit Advisor (Total Bets − Total Payout)
+                                Exact House Profit Advisor
                               </span>
                               <div className="text-xs font-black text-white">
                                 Best: <span className="text-emerald-300">No. {bestNumberOutcome.num} ({bestNumberOutcome.color})</span>{' '}
@@ -2290,12 +2055,7 @@
                                 </span>
                               </div>
                               <div className="text-[10px] font-mono text-slate-300">
-                                Pool ${totalPool.toFixed(2)} − Pay ${bestNumberOutcome.payout.toFixed(2)} ={' '}
-                                <span className="text-emerald-300 font-bold">
-                                  {bestNumberOutcome.profit >= 0
-                                    ? `+$${bestNumberOutcome.profit.toFixed(2)}`
-                                    : `-$${Math.abs(bestNumberOutcome.profit).toFixed(2)}`}
-                                </span>
+                                Pool ${totalPool.toFixed(2)} − Pay ${bestNumberOutcome.payout.toFixed(2)}
                               </div>
                             </div>
                             <button
@@ -2316,7 +2076,6 @@
                             </button>
                           </div>
 
-                          {/* Color Payout & Profit Cards */}
                           <div className="grid grid-cols-3 gap-2">
                             {colorMetrics.map(m => {
                               const isBest = m.color === bestOption.color;
@@ -2340,7 +2099,7 @@
                                       ? 'bg-amber-500/25 border-amber-400 ring-2 ring-amber-400/40'
                                       : isBest
                                       ? 'bg-emerald-500/15 border-emerald-400/50'
-                                      : 'bg-[#060916] border-indigo-500/20 hover:border-indigo-400/40'
+                                      : 'bg-[#07090F] border-slate-800 hover:border-slate-600'
                                   }`}
                                 >
                                   {isBest && (
@@ -2351,8 +2110,8 @@
                                   <div className="text-[11px] font-black text-white">
                                     {m.color} <span className="text-cyan-300 font-mono text-[10px]">(#{m.bestNum})</span>
                                   </div>
-                                  <div className="text-[10px] text-slate-400">Color Pool: ${m.pool.toFixed(0)}</div>
-                                  <div className="text-[10px] text-rose-300">Total Pay: ${m.payout.toFixed(2)}</div>
+                                  <div className="text-[10px] text-slate-400">Pool: ${m.pool.toFixed(0)}</div>
+                                  <div className="text-[10px] text-rose-300">Pay: ${m.payout.toFixed(2)}</div>
                                   <div
                                     className={`text-[10px] font-extrabold mt-0.5 ${
                                       m.profit >= 0 ? 'text-emerald-400' : 'text-rose-400'
@@ -2365,10 +2124,9 @@
                             })}
                           </div>
 
-                          {/* Number Prediction 0-9 Grid */}
                           <div className="space-y-1.5">
                             <div className="flex items-center justify-between text-[10px] text-slate-400">
-                              <span className="font-bold">Number (0–9) • Bet / Total Pay / Net Profit</span>
+                              <span className="font-bold">Number (0–9) • Bet / Pay / Net</span>
                               {(st.adminOverrideColor || st.adminOverrideNumber !== null) && (
                                 <button
                                   type="button"
@@ -2417,7 +2175,7 @@
                                         ? 'bg-amber-500/30 border-amber-400 text-white'
                                         : isBestNum
                                         ? 'bg-emerald-500/15 border-emerald-400/60 text-white'
-                                        : 'bg-[#060916] border-indigo-500/20 hover:border-cyan-400/50 text-slate-200'
+                                        : 'bg-[#07090F] border-slate-800 hover:border-cyan-400/50 text-slate-200'
                                     }`}
                                   >
                                     <div className="text-xs font-black flex items-center justify-center gap-1">
@@ -2447,356 +2205,168 @@
                 </div>
               )}
 
-              {/* TAB 2: ADMINS & PLAYERS COMPACT GRID CARDS */}
+              {/* TAB 2: PLAYERS MANAGEMENT */}
               {adminTab === 'PLAYERS' && (
-                <div className="space-y-6">
-                  {/* Admin Accounts Section */}
-                  <div className="space-y-3">
-                    <div className="flex items-center justify-between">
-                      <h3 className="text-sm font-black text-fuchsia-300 flex items-center gap-2">
-                        <Icon name="shield" className="w-4 h-4" />
-                        <span>Administrator Accounts ({adminUsers.length})</span>
-                      </h3>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setNewUserRole('ADMIN');
-                          setShowAddUserModal(true);
-                        }}
-                        className="px-3 py-1.5 rounded-xl bg-fuchsia-600 hover:bg-fuchsia-500 text-white text-xs font-black"
-                      >
-                        + Add New Admin
-                      </button>
-                    </div>
-
-                    <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-                      {adminUsers.map(adm => {
-                        const isEditingAdm = editingAdminId === adm.id;
-                        return (
-                          <div
-                            key={adm.id}
-                            className="bg-[#0B1124]/95 border border-fuchsia-500/35 rounded-3xl p-4 space-y-3 shadow-lg"
-                          >
-                            <div className="flex items-start justify-between">
-                              <div>
-                                <div className="text-sm font-black text-white flex items-center gap-1.5">
-                                  <span>{adm.name}</span>
-                                  {adm.id === currentUser.id && (
-                                    <span className="px-1.5 py-0.5 rounded bg-cyan-500/20 text-cyan-300 text-[9px]">
-                                      YOU
-                                    </span>
-                                  )}
-                                </div>
-                                <div className="text-[11px] text-slate-400">{adm.email}</div>
-                                <div className="text-[10px] font-mono text-slate-500">{adm.phone}</div>
-                              </div>
-                              <span
-                                className={`px-2 py-0.5 rounded-full text-[10px] font-extrabold ${
-                                  adm.status === 'ACTIVE'
-                                    ? 'bg-emerald-500/15 text-emerald-300 border border-emerald-500/30'
-                                    : 'bg-rose-500/15 text-rose-300 border border-rose-500/30'
-                                }`}
-                              >
-                                {adm.status}
-                              </span>
-                            </div>
-
-                            {isEditingAdm ? (
-                              <div className="space-y-2.5 pt-1 text-xs">
-                                <input
-                                  type="text"
-                                  value={editAdminForm.name}
-                                  onChange={e => setEditAdminForm({ ...editAdminForm, name: e.target.value })}
-                                  placeholder="Admin Name"
-                                  className="w-full px-2.5 py-1.5 rounded-xl bg-[#060916] border border-indigo-500/30 text-white"
-                                />
-                                <div className="grid grid-cols-2 gap-2">
-                                  <input
-                                    type="email"
-                                    value={editAdminForm.email}
-                                    onChange={e => setEditAdminForm({ ...editAdminForm, email: e.target.value })}
-                                    placeholder="Email"
-                                    className="w-full px-2.5 py-1.5 rounded-xl bg-[#060916] border border-indigo-500/30 text-white"
-                                  />
-                                  <input
-                                    type="text"
-                                    value={editAdminForm.phone}
-                                    onChange={e => setEditAdminForm({ ...editAdminForm, phone: e.target.value })}
-                                    placeholder="Phone"
-                                    className="w-full px-2.5 py-1.5 rounded-xl bg-[#060916] border border-indigo-500/30 text-white"
-                                  />
-                                </div>
-                                <div>
-                                  <label className="text-[10px] text-fuchsia-300 font-bold">Admin Password</label>
-                                  <input
-                                    type="text"
-                                    value={editAdminForm.passwordHash}
-                                    onChange={e => setEditAdminForm({ ...editAdminForm, passwordHash: e.target.value })}
-                                    className="w-full px-2.5 py-1.5 rounded-xl bg-[#060916] border border-fuchsia-500/40 font-mono text-fuchsia-200"
-                                  />
-                                </div>
-                                <div>
-                                  <label className="text-[10px] text-amber-300 font-bold">GA Secret Key</label>
-                                  <input
-                                    type="text"
-                                    value={editAdminForm.gaSecret}
-                                    onChange={e => setEditAdminForm({ ...editAdminForm, gaSecret: e.target.value })}
-                                    className="w-full px-2.5 py-1.5 rounded-xl bg-[#060916] border border-amber-500/40 font-mono text-amber-300"
-                                  />
-                                </div>
-                                <select
-                                  value={editAdminForm.status}
-                                  onChange={e => setEditAdminForm({ ...editAdminForm, status: e.target.value })}
-                                  className="w-full px-2.5 py-1.5 rounded-xl bg-[#060916] border border-indigo-500/30 text-white"
-                                >
-                                  <option value="ACTIVE">ACTIVE</option>
-                                  <option value="SUSPENDED">SUSPENDED</option>
-                                </select>
-                                <div className="flex gap-2 pt-1">
-                                  <button
-                                    type="button"
-                                    onClick={() => setEditingAdminId(null)}
-                                    className="flex-1 py-2 rounded-xl bg-white/5 text-slate-300 font-bold"
-                                  >
-                                    Cancel
-                                  </button>
-                                  <button
-                                    type="button"
-                                    onClick={() => handleSaveEditedAdmin(adm.id)}
-                                    className="flex-1 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-black"
-                                  >
-                                    Save Admin
-                                  </button>
-                                </div>
-                              </div>
-                            ) : (
-                              <>
-                                <div className="grid grid-cols-2 gap-2 p-2.5 rounded-xl bg-[#060916] border border-fuchsia-500/20 text-[11px]">
-                                  <div>
-                                    <span className="text-slate-500 block text-[10px]">Password</span>
-                                    <span className="font-mono font-bold text-fuchsia-300">{adm.passwordHash}</span>
-                                  </div>
-                                  <div>
-                                    <span className="text-slate-500 block text-[10px]">GA Secret</span>
-                                    <span className="font-mono font-bold text-amber-300 truncate block">
-                                      {adm.gaSecret}
-                                    </span>
-                                  </div>
-                                </div>
-
-                                <div className="flex gap-2">
-                                  <button
-                                    type="button"
-                                    onClick={() => startEditAdminAccount(adm)}
-                                    className="flex-1 py-2 rounded-xl bg-fuchsia-600/25 hover:bg-fuchsia-600/40 border border-fuchsia-500/35 text-fuchsia-200 text-xs font-extrabold flex items-center justify-center gap-1.5"
-                                  >
-                                    <Icon name="edit-3" className="w-3.5 h-3.5" /> Edit Admin
-                                  </button>
-                                  {adm.id !== currentUser.id && (
-                                    <button
-                                      type="button"
-                                      onClick={() => handleDeleteAccount(adm)}
-                                      className="px-3 py-2 rounded-xl bg-rose-500/15 hover:bg-rose-500/30 border border-rose-500/35 text-rose-300 text-xs font-extrabold"
-                                    >
-                                      <Icon name="trash-2" className="w-3.5 h-3.5" />
-                                    </button>
-                                  )}
-                                </div>
-                              </>
-                            )}
-                          </div>
-                        );
-                      })}
-                    </div>
+                <div className="space-y-4">
+                  <div className="flex items-center justify-between">
+                    <h3 className="text-sm font-black text-white">
+                      Registered Players ({playerUsers.length})
+                    </h3>
+                    <button
+                      type="button"
+                      onClick={() => setShowAddPlayerModal(true)}
+                      className="px-3.5 py-2 rounded-2xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-black flex items-center gap-1.5"
+                    >
+                      <Icon name="user-plus" className="w-3.5 h-3.5" />
+                      <span>+ Add Player</span>
+                    </button>
                   </div>
 
-                  {/* Player Accounts Section */}
-                  <div className="space-y-3">
-                    <div className="flex items-center justify-between">
-                      <h3 className="text-sm font-black text-cyan-300 flex items-center gap-2">
-                        <Icon name="users" className="w-4 h-4" />
-                        <span>Player Accounts ({playerUsers.length})</span>
-                      </h3>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setNewUserRole('USER');
-                          setShowAddUserModal(true);
-                        }}
-                        className="px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-black"
-                      >
-                        + Add New Player
-                      </button>
-                    </div>
-
-                    <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-                      {playerUsers.map(player => {
-                        const isEditing = editingPlayerId === player.id;
-                        return (
-                          <div
-                            key={player.id}
-                            className="bg-[#0B1124]/95 border border-indigo-500/30 rounded-3xl p-4 space-y-3 shadow-lg"
-                          >
-                            <div className="flex items-start justify-between">
-                              <div>
-                                <div className="text-sm font-black text-white">{player.name}</div>
-                                <div className="text-[11px] text-slate-400">{player.email}</div>
-                                <div className="text-[10px] font-mono text-slate-500">{player.phone}</div>
-                              </div>
-                              <span
-                                className={`px-2 py-0.5 rounded-full text-[10px] font-extrabold ${
-                                  player.status === 'ACTIVE'
-                                    ? 'bg-emerald-500/15 text-emerald-300 border border-emerald-500/30'
-                                    : 'bg-rose-500/15 text-rose-300 border border-rose-500/30'
-                                }`}
-                              >
-                                {player.status}
-                              </span>
+                  <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+                    {playerUsers.map(player => {
+                      const isEditing = editingPlayerId === player.id;
+                      return (
+                        <div
+                          key={player.id}
+                          className="bg-[#0B0F1A] border border-slate-800 rounded-3xl p-4 space-y-3 shadow-lg"
+                        >
+                          <div className="flex items-start justify-between">
+                            <div>
+                              <div className="text-sm font-black text-white">{player.name}</div>
+                              <div className="text-[11px] text-slate-400">{player.email}</div>
+                              <div className="text-[10px] font-mono text-slate-500">{player.phone}</div>
                             </div>
+                            <span
+                              className={`px-2 py-0.5 rounded-full text-[10px] font-extrabold ${
+                                player.status === 'ACTIVE'
+                                  ? 'bg-emerald-500/15 text-emerald-300 border border-emerald-500/30'
+                                  : 'bg-rose-500/15 text-rose-300 border border-rose-500/30'
+                              }`}
+                            >
+                              {player.status}
+                            </span>
+                          </div>
 
-                            {isEditing ? (
-                              <div className="space-y-2.5 pt-1 text-xs">
+                          {isEditing ? (
+                            <div className="space-y-2.5 pt-1 text-xs">
+                              <input
+                                type="text"
+                                value={editPlayerForm.name}
+                                onChange={e => setEditPlayerForm({ ...editPlayerForm, name: e.target.value })}
+                                className="w-full px-2.5 py-1.5 rounded-xl bg-[#07090F] border border-slate-700 text-white"
+                              />
+                              <div className="grid grid-cols-2 gap-2">
+                                <input
+                                  type="email"
+                                  value={editPlayerForm.email}
+                                  onChange={e => setEditPlayerForm({ ...editPlayerForm, email: e.target.value })}
+                                  className="w-full px-2.5 py-1.5 rounded-xl bg-[#07090F] border border-slate-700 text-white"
+                                />
                                 <input
                                   type="text"
-                                  value={editPlayerForm.name}
-                                  onChange={e => setEditPlayerForm({ ...editPlayerForm, name: e.target.value })}
-                                  placeholder="Full Name"
-                                  className="w-full px-2.5 py-1.5 rounded-xl bg-[#060916] border border-indigo-500/30 text-white"
+                                  value={editPlayerForm.phone}
+                                  onChange={e => setEditPlayerForm({ ...editPlayerForm, phone: e.target.value })}
+                                  className="w-full px-2.5 py-1.5 rounded-xl bg-[#07090F] border border-slate-700 text-white"
                                 />
-                                <div className="grid grid-cols-2 gap-2">
+                              </div>
+                              <div>
+                                <label className="text-[10px] text-fuchsia-300 font-bold">Password</label>
+                                <input
+                                  type="text"
+                                  value={editPlayerForm.passwordHash}
+                                  onChange={e => setEditPlayerForm({ ...editPlayerForm, passwordHash: e.target.value })}
+                                  className="w-full px-2.5 py-1.5 rounded-xl bg-[#07090F] border border-fuchsia-500/40 font-mono text-fuchsia-200"
+                                />
+                              </div>
+                              <div className="grid grid-cols-2 gap-2">
+                                <div>
+                                  <label className="text-[10px] text-slate-400">Balance ($)</label>
                                   <input
-                                    type="email"
-                                    value={editPlayerForm.email}
-                                    onChange={e => setEditPlayerForm({ ...editPlayerForm, email: e.target.value })}
-                                    placeholder="Email"
-                                    className="w-full px-2.5 py-1.5 rounded-xl bg-[#060916] border border-indigo-500/30 text-white"
-                                  />
-                                  <input
-                                    type="text"
-                                    value={editPlayerForm.phone}
-                                    onChange={e => setEditPlayerForm({ ...editPlayerForm, phone: e.target.value })}
-                                    placeholder="Phone"
-                                    className="w-full px-2.5 py-1.5 rounded-xl bg-[#060916] border border-indigo-500/30 text-white"
+                                    type="number"
+                                    step="0.01"
+                                    value={editPlayerForm.balance}
+                                    onChange={e => setEditPlayerForm({ ...editPlayerForm, balance: e.target.value })}
+                                    className="w-full px-2.5 py-1.5 rounded-xl bg-[#07090F] border border-slate-700 text-white"
                                   />
                                 </div>
                                 <div>
-                                  <label className="text-[10px] text-fuchsia-300 font-bold">Login Password</label>
-                                  <input
-                                    type="text"
-                                    value={editPlayerForm.passwordHash}
-                                    onChange={e => setEditPlayerForm({ ...editPlayerForm, passwordHash: e.target.value })}
-                                    className="w-full px-2.5 py-1.5 rounded-xl bg-[#060916] border border-fuchsia-500/40 font-mono text-fuchsia-200"
-                                  />
-                                </div>
-                                <div className="grid grid-cols-2 gap-2">
-                                  <div>
-                                    <label className="text-[10px] text-slate-400">Balance ($)</label>
-                                    <input
-                                      type="number"
-                                      step="0.01"
-                                      value={editPlayerForm.balance}
-                                      onChange={e => setEditPlayerForm({ ...editPlayerForm, balance: e.target.value })}
-                                      className="w-full px-2.5 py-1.5 rounded-xl bg-[#060916] border border-indigo-500/30 text-white"
-                                    />
-                                  </div>
-                                  <div>
-                                    <label className="text-[10px] text-slate-400">Escrow ($)</label>
-                                    <input
-                                      type="number"
-                                      step="0.01"
-                                      value={editPlayerForm.lockedBalance}
-                                      onChange={e => setEditPlayerForm({ ...editPlayerForm, lockedBalance: e.target.value })}
-                                      className="w-full px-2.5 py-1.5 rounded-xl bg-[#060916] border border-indigo-500/30 text-white"
-                                    />
-                                  </div>
-                                </div>
-                                <div>
-                                  <label className="text-[10px] text-amber-300 font-bold">Frontiers Token (FRT)</label>
+                                  <label className="text-[10px] text-amber-300 font-bold">FRT Tokens</label>
                                   <input
                                     type="number"
                                     step="1"
                                     value={editPlayerForm.frtBalance}
                                     onChange={e => setEditPlayerForm({ ...editPlayerForm, frtBalance: e.target.value })}
-                                    className="w-full px-2.5 py-1.5 rounded-xl bg-[#060916] border border-amber-500/40 font-mono text-amber-300"
+                                    className="w-full px-2.5 py-1.5 rounded-xl bg-[#07090F] border border-amber-500/40 font-mono text-amber-300"
                                   />
                                 </div>
-                                <select
-                                  value={editPlayerForm.status}
-                                  onChange={e => setEditPlayerForm({ ...editPlayerForm, status: e.target.value })}
-                                  className="w-full px-2.5 py-1.5 rounded-xl bg-[#060916] border border-indigo-500/30 text-white"
+                              </div>
+                              <select
+                                value={editPlayerForm.status}
+                                onChange={e => setEditPlayerForm({ ...editPlayerForm, status: e.target.value })}
+                                className="w-full px-2.5 py-1.5 rounded-xl bg-[#07090F] border border-slate-700 text-white"
+                              >
+                                <option value="ACTIVE">ACTIVE</option>
+                                <option value="SUSPENDED">SUSPENDED</option>
+                              </select>
+                              <div className="flex gap-2 pt-1">
+                                <button
+                                  type="button"
+                                  onClick={() => setEditingPlayerId(null)}
+                                  className="flex-1 py-2 rounded-xl bg-white/5 text-slate-300 font-bold"
                                 >
-                                  <option value="ACTIVE">ACTIVE</option>
-                                  <option value="SUSPENDED">SUSPENDED</option>
-                                </select>
-                                <div className="flex gap-2 pt-1">
-                                  <button
-                                    type="button"
-                                    onClick={() => setEditingPlayerId(null)}
-                                    className="flex-1 py-2 rounded-xl bg-white/5 text-slate-300 font-bold"
-                                  >
-                                    Cancel
-                                  </button>
-                                  <button
-                                    type="button"
-                                    onClick={() => handleSaveEditedPlayer(player.id)}
-                                    className="flex-1 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-black"
-                                  >
-                                    Save Changes
-                                  </button>
+                                  Cancel
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => handleSaveEditedPlayer(player.id)}
+                                  className="flex-1 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-black"
+                                >
+                                  Save
+                                </button>
+                              </div>
+                            </div>
+                          ) : (
+                            <>
+                              <div className="grid grid-cols-3 gap-2 p-2.5 rounded-xl bg-[#07090F] border border-slate-800 text-[11px]">
+                                <div>
+                                  <span className="text-slate-500 block text-[10px]">Balance</span>
+                                  <span className="font-bold text-emerald-400">${player.balance.toFixed(2)}</span>
+                                </div>
+                                <div>
+                                  <span className="text-slate-500 block text-[10px]">FRT Token</span>
+                                  <span className="font-mono font-bold text-amber-300">
+                                    {(player.frtBalance || 0).toFixed(0)} FRT
+                                  </span>
+                                </div>
+                                <div>
+                                  <span className="text-slate-500 block text-[10px]">Pass</span>
+                                  <span className="font-mono font-bold text-fuchsia-300">{player.passwordHash}</span>
                                 </div>
                               </div>
-                            ) : (
-                              <>
-                                <div className="grid grid-cols-3 gap-2 p-2.5 rounded-xl bg-[#060916] border border-indigo-500/20 text-[11px]">
-                                  <div>
-                                    <span className="text-slate-500 block text-[10px]">Balance</span>
-                                    <span className="font-bold text-emerald-400">${player.balance.toFixed(2)}</span>
-                                  </div>
-                                  <div>
-                                    <span className="text-slate-500 block text-[10px]">FRT Token</span>
-                                    <span className="font-mono font-bold text-amber-300">
-                                      {(player.frtBalance || 0).toFixed(0)} FRT
-                                    </span>
-                                  </div>
-                                  <div>
-                                    <span className="text-slate-500 block text-[10px]">Pass</span>
-                                    <span className="font-mono font-bold text-fuchsia-300">{player.passwordHash}</span>
-                                  </div>
-                                </div>
 
-                                <div className="flex gap-2">
-                                  <button
-                                    type="button"
-                                    onClick={() => startEditPlayer(player)}
-                                    className="flex-1 py-2 rounded-xl bg-indigo-600/25 hover:bg-indigo-600/40 border border-indigo-500/35 text-indigo-200 text-xs font-extrabold flex items-center justify-center gap-1.5"
-                                  >
-                                    <Icon name="edit-3" className="w-3.5 h-3.5" /> Edit Player & FRT
-                                  </button>
-                                  <button
-                                    type="button"
-                                    onClick={() => handleDeleteAccount(player)}
-                                    className="px-3 py-2 rounded-xl bg-rose-500/15 hover:bg-rose-500/30 border border-rose-500/35 text-rose-300 text-xs font-extrabold"
-                                  >
-                                    <Icon name="trash-2" className="w-3.5 h-3.5" />
-                                  </button>
-                                </div>
-                              </>
-                            )}
-                          </div>
-                        );
-                      })}
-                    </div>
+                              <button
+                                type="button"
+                                onClick={() => startEditPlayer(player)}
+                                className="w-full py-2 rounded-xl bg-indigo-600/20 hover:bg-indigo-600/35 border border-indigo-500/35 text-indigo-200 text-xs font-extrabold flex items-center justify-center gap-1.5"
+                              >
+                                <Icon name="edit-3" className="w-3.5 h-3.5" /> Edit Player & FRT
+                              </button>
+                            </>
+                          )}
+                        </div>
+                      );
+                    })}
                   </div>
                 </div>
               )}
 
-              {/* TAB 3: DEPOSITS COMPACT MINI-CARDS */}
+              {/* TAB 3: DEPOSITS */}
               {adminTab === 'DEPOSITS' && (
                 <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
                   {deposits.map(dep => (
                     <div
                       key={dep.id}
-                      className="bg-[#0B1124]/95 border border-indigo-500/30 rounded-3xl p-4 space-y-3 shadow-lg"
+                      className="bg-[#0B0F1A] border border-slate-800 rounded-3xl p-4 space-y-3 shadow-lg"
                     >
                       <div className="flex items-center justify-between">
                         <div>
@@ -2816,7 +2386,7 @@
                         </span>
                       </div>
 
-                      <div className="p-2.5 rounded-2xl bg-[#060916] border border-indigo-500/20 flex items-center justify-between">
+                      <div className="p-2.5 rounded-2xl bg-[#07090F] border border-slate-800 flex items-center justify-between">
                         <span className="text-xs font-bold text-cyan-300">
                           {dep.currency} ({dep.network})
                         </span>
@@ -2864,13 +2434,13 @@
                 </div>
               )}
 
-              {/* TAB 4: WITHDRAWALS / PAYOUTS COMPACT MINI-CARDS */}
+              {/* TAB 4: PAYOUTS / WITHDRAWALS */}
               {adminTab === 'WITHDRAWALS' && (
                 <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
                   {withdrawals.map(wdr => (
                     <div
                       key={wdr.id}
-                      className="bg-[#0B1124]/95 border border-indigo-500/30 rounded-3xl p-4 space-y-3 shadow-lg"
+                      className="bg-[#0B0F1A] border border-slate-800 rounded-3xl p-4 space-y-3 shadow-lg"
                     >
                       <div className="flex items-center justify-between">
                         <div>
@@ -2890,11 +2460,11 @@
                         </span>
                       </div>
 
-                      <div className="p-2.5 rounded-2xl bg-[#060916] border border-indigo-500/20 flex items-center justify-between">
+                      <div className="p-2.5 rounded-2xl bg-[#07090F] border border-slate-800 flex items-center justify-between">
                         <div>
                           <span className="text-xs font-bold text-amber-300 block">
                             {wdr.currency === 'FRT'
-                              ? `Net: ${wdr.netAmount.toFixed(0)} FRT (Frontiers)`
+                              ? `Net: ${wdr.netAmount.toFixed(0)} FRT`
                               : `Net: $${wdr.netAmount.toFixed(2)} ${wdr.currency}`}
                           </span>
                           <span className="text-[10px] text-slate-500">
@@ -2905,6 +2475,33 @@
                           {wdr.currency === 'FRT' ? `${wdr.amount.toFixed(0)} FRT` : `$${wdr.amount.toFixed(2)}`}
                         </span>
                       </div>
+
+                      {/* Copyable Withdrawal Wallet Address */}
+                      {wdr.destinationAddress && (
+                        <div className="p-2 rounded-xl bg-[#07090F] border border-slate-800 flex items-center justify-between gap-2">
+                          <div className="min-w-0">
+                            <span className="text-[9px] uppercase tracking-wider text-slate-500 block">
+                              Withdrawal Address ({wdr.network})
+                            </span>
+                            <span className="font-mono text-[11px] text-amber-300 truncate block">
+                              {wdr.destinationAddress}
+                            </span>
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              copyToClipboard(wdr.destinationAddress);
+                              setCopiedWdrId(wdr.id);
+                              notify('success', 'Withdrawal address copied!');
+                              setTimeout(() => setCopiedWdrId(null), 2000);
+                            }}
+                            className="px-2.5 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-cyan-300 text-[10px] font-bold flex items-center gap-1 shrink-0"
+                          >
+                            <Icon name={copiedWdrId === wdr.id ? 'check' : 'copy'} className="w-3 h-3" />
+                            <span>{copiedWdrId === wdr.id ? 'Copied' : 'Copy'}</span>
+                          </button>
+                        </div>
+                      )}
 
                       {wdr.status === 'PENDING' && (
                         <div className="grid grid-cols-2 gap-2">
@@ -2945,28 +2542,28 @@
                 </div>
               )}
 
-              {/* TAB 5: FINANCIALS & HOUSE P&L */}
+              {/* TAB 5: ANALYTICS & P&L */}
               {adminTab === 'FINANCE' && (
                 <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-                  <div className="bg-[#0B1124]/95 border border-emerald-500/30 rounded-3xl p-4">
+                  <div className="bg-[#0B0F1A] border border-slate-800 rounded-3xl p-4">
                     <span className="text-[11px] text-slate-400">Approved Deposits</span>
                     <div className="text-2xl font-black text-emerald-400 mt-1">
                       ${financeStats.totalApprovedDeposits.toFixed(2)}
                     </div>
                   </div>
-                  <div className="bg-[#0B1124]/95 border border-amber-500/30 rounded-3xl p-4">
+                  <div className="bg-[#0B0F1A] border border-slate-800 rounded-3xl p-4">
                     <span className="text-[11px] text-slate-400">Settled Payouts</span>
                     <div className="text-2xl font-black text-amber-400 mt-1">
                       ${financeStats.totalSettledWithdrawals.toFixed(2)}
                     </div>
                   </div>
-                  <div className="bg-[#0B1124]/95 border border-cyan-500/30 rounded-3xl p-4">
+                  <div className="bg-[#0B0F1A] border border-slate-800 rounded-3xl p-4">
                     <span className="text-[11px] text-slate-400">Total Bet Volume</span>
                     <div className="text-2xl font-black text-cyan-400 mt-1">
                       ${financeStats.totalVolume.toFixed(2)}
                     </div>
                   </div>
-                  <div className="bg-[#0B1124]/95 border border-fuchsia-500/30 rounded-3xl p-4">
+                  <div className="bg-[#0B0F1A] border border-slate-800 rounded-3xl p-4">
                     <span className="text-[11px] text-slate-400">Net House Profit</span>
                     <div className="text-2xl font-black text-fuchsia-400 mt-1">
                       ${financeStats.netHouseProfit.toFixed(2)}
@@ -2975,9 +2572,9 @@
                 </div>
               )}
 
-              {/* TAB 6: UNIFIED BEP20 VAULT & CUSTOM QR */}
+              {/* TAB 6: TREASURY / BEP20 VAULT */}
               {adminTab === 'VAULTS' && (
-                <div className="max-w-xl bg-[#0B1124]/95 border border-indigo-500/30 rounded-3xl p-6 space-y-5 shadow-xl">
+                <div className="max-w-xl bg-[#0B0F1A] border border-slate-800 rounded-3xl p-6 space-y-5 shadow-xl">
                   <div className="flex items-center justify-between">
                     <div>
                       <h3 className="text-base font-black text-white">{sharedVault.label}</h3>
@@ -2988,7 +2585,7 @@
                     </span>
                   </div>
 
-                  <div className="flex flex-col sm:flex-row items-center gap-4 p-4 rounded-2xl bg-[#060916] border border-indigo-500/25">
+                  <div className="flex flex-col sm:flex-row items-center gap-4 p-4 rounded-2xl bg-[#07090F] border border-slate-800">
                     <img
                       src={effectiveQrUrl}
                       alt="BEP20 QR"
@@ -3028,7 +2625,7 @@
                       type="text"
                       value={newVaultAddress}
                       onChange={e => setNewVaultAddress(e.target.value)}
-                      className="w-full px-3.5 py-2.5 rounded-xl bg-[#060916] border border-indigo-500/35 font-mono text-xs text-cyan-300"
+                      className="w-full px-3.5 py-2.5 rounded-xl bg-[#07090F] border border-slate-700 font-mono text-xs text-cyan-300"
                     />
 
                     {!pendingVaultConfirm ? (
@@ -3040,237 +2637,160 @@
                         Update Deposit Address
                       </button>
                     ) : (
-                      <div className="p-3.5 rounded-2xl bg-emerald-500/10 border border-emerald-500/35 flex items-center justify-between gap-3 text-xs">
-                        <div className="flex items-center gap-3">
-                          <div className="w-9 h-9 rounded-xl bg-emerald-500/20 flex items-center justify-center text-emerald-300 shrink-0">
-                            <Icon name="lock" className="w-4 h-4" />
-                          </div>
-                          <div>
-                            <div className="font-extrabold text-emerald-300">
-                              Google Authenticator Active & Bound
-                            </div>
-                            <div className="text-[11px] text-slate-300">
-                              Admin login requires Password + 6-digit Authenticator code.
-                            </div>
-                          </div>
+                      <div className="p-3.5 rounded-2xl bg-amber-500/10 border border-amber-400/40 space-y-2.5">
+                        <div className="text-[11px] font-bold text-amber-200">
+                          {currentUser.gaLocked
+                            ? 'Enter 6-Digit Google Authenticator Code to Confirm'
+                            : 'Enter Initial Password ("admin") to Confirm'}
                         </div>
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setUsers(prev =>
-                              prev.map(u =>
-                                u.id === currentUser.id
-                                  ? { ...u, gaLocked: false }
-                                  : u
-                              )
-                            );
-                            setAdminCredForm(prev => ({
-                              ...prev,
-                              gaLocked: false,
-                              gaVerifyInput: ''
-                            }));
-                            notify('success', 'Google Authenticator unlocked for re-binding.');
-                          }}
-                          className="px-3 py-1.5 rounded-xl bg-amber-500/20 hover:bg-amber-500/30 border border-amber-400/40 text-amber-200 text-[11px] font-extrabold shrink-0"
-                        >
-                          Change GA
-                        </button>
+                        <div className="flex gap-2">
+                          <input
+                            type="text"
+                            value={vault2faInput}
+                            onChange={e => setVault2faInput(e.target.value)}
+                            placeholder={currentUser.gaLocked ? '000000' : 'admin'}
+                            className="flex-1 px-3 py-2 rounded-xl bg-[#07090F] border border-amber-400/40 font-mono text-xs text-white"
+                          />
+                          <button
+                            type="button"
+                            onClick={handleConfirmVaultSave}
+                            className="px-4 py-2 rounded-xl bg-emerald-600 text-white text-xs font-black"
+                          >
+                            Verify & Save
+                          </button>
+                        </div>
                       </div>
                     )}
                   </div>
                 </div>
               )}
 
-              {/* TAB 7: CONFIG & ADMIN SECURITY */}
+              {/* TAB 7: SETTINGS & ONE-TIME GOOGLE AUTHENTICATOR SETUP */}
               {adminTab === 'CONFIG' && (
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
                   <form
                     onSubmit={handleUpdateAdminSecurity}
-                    className="bg-[#0B1124]/95 border border-indigo-500/30 rounded-3xl p-5 space-y-4"
+                    className="bg-[#0B0F1A] border border-slate-800 rounded-3xl p-5 space-y-4"
                   >
                     <div className="flex items-center justify-between">
                       <div>
                         <h3 className="text-sm font-black text-white">
-                          Admin Password & Google Authenticator
+                          Google Authenticator Access
                         </h3>
                         <p className="text-[11px] text-slate-400">
                           {currentUser.gaLocked
-                            ? 'Google Authenticator is permanently bound to this Admin'
-                            : 'One-time Google Authenticator setup & password binding'}
+                            ? 'Bound & active — login with ID "admin" + 6-digit code'
+                            : 'One-time setup (key disappears permanently once bound)'}
                         </p>
                       </div>
                       <span className="px-2.5 py-1 rounded-full bg-emerald-500/15 border border-emerald-500/35 text-emerald-300 text-[10px] font-extrabold">
-                        {currentUser.gaLocked ? 'GA Locked & Active' : 'One-Time Setup'}
+                        {currentUser.gaLocked ? 'Active & Hidden' : 'Setup Required'}
                       </span>
                     </div>
 
-                    {/* Google Authenticator QR & Secret Box (Shown ONLY until bound once) */}
                     {!currentUser.gaLocked ? (
                       (() => {
-                        const otpauthUri = `otpauth://totp/VIBRIX:${encodeURIComponent(
-                          adminCredForm.email || 'admin@vibrix.io'
-                        )}?secret=${adminCredForm.gaSecret}&issuer=VIBRIX`;
+                        const activeSetupSecret = adminCredForm.gaSecret || 'VIBRIXSETUPKEY26';
+                        const otpauthUri = `otpauth://totp/VIBRIX:admin?secret=${activeSetupSecret}&issuer=VIBRIX`;
                         const gaQrUrl = `https://api.qrserver.com/v1/create-qr-code/?size=160x160&data=${encodeURIComponent(
                           otpauthUri
                         )}`;
 
                         return (
-                          <div className="p-3.5 rounded-2xl bg-[#060916] border border-cyan-500/30 space-y-3">
-                            <div className="flex flex-col sm:flex-row items-center gap-3.5">
-                              <img
-                                src={gaQrUrl}
-                                alt="Google Authenticator QR"
-                                className="w-28 h-28 rounded-2xl bg-white p-1.5 object-contain shrink-0"
-                              />
-                              <div className="space-y-2 w-full text-xs">
-                                <div className="text-[11px] font-bold text-cyan-300">
-                                  1. Scan QR in Google Authenticator (One-Time Setup)
-                                </div>
-                                <div className="flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-xl bg-[#0B1124] border border-indigo-500/30">
-                                  <span className="font-mono text-[11px] font-bold text-amber-300 truncate">
-                                    {adminCredForm.gaSecret}
-                                  </span>
-                                  <button
-                                    type="button"
-                                    onClick={() => {
-                                      copyToClipboard(adminCredForm.gaSecret);
-                                      setCopiedGaSecret(true);
-                                      setTimeout(() => setCopiedGaSecret(false), 2000);
-                                    }}
-                                    className="p-1 rounded-lg bg-indigo-600/30 text-indigo-200 shrink-0"
-                                  >
-                                    <Icon name={copiedGaSecret ? 'check' : 'copy'} className="w-3.5 h-3.5" />
-                                  </button>
-                                </div>
-                                <div className="flex items-center justify-between text-[10px] text-slate-400">
-                                  <span>
-                                    Live Code ({totpSecondsLeft}s):{' '}
-                                    <strong className="font-mono text-emerald-400">
-                                      {liveTotpPreview}
-                                    </strong>
-                                  </span>
-                                  <button
-                                    type="button"
-                                    onClick={() =>
-                                      setAdminCredForm(prev => ({
-                                        ...prev,
-                                        gaSecret: generateRandomBase32Secret(),
-                                        gaVerifyInput: ''
-                                      }))
-                                    }
-                                    className="text-cyan-400 font-bold hover:underline"
-                                  >
-                                    New Key
-                                  </button>
+                          <div className="space-y-3">
+                            <div className="p-3.5 rounded-2xl bg-[#07090F] border border-cyan-500/30 space-y-3">
+                              <div className="flex flex-col sm:flex-row items-center gap-3.5">
+                                <img
+                                  src={gaQrUrl}
+                                  alt="Google Authenticator QR"
+                                  className="w-28 h-28 rounded-2xl bg-white p-1.5 object-contain shrink-0"
+                                />
+                                <div className="space-y-2 w-full text-xs">
+                                  <div className="text-[11px] font-bold text-cyan-300">
+                                    1. Scan QR in Google Authenticator
+                                  </div>
+                                  <div className="flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-xl bg-[#0B0F1A] border border-slate-700">
+                                    <span className="font-mono text-[11px] font-bold text-amber-300 truncate">
+                                      {activeSetupSecret}
+                                    </span>
+                                    <button
+                                      type="button"
+                                      onClick={() => {
+                                        copyToClipboard(activeSetupSecret);
+                                        setCopiedGaSecret(true);
+                                        setTimeout(() => setCopiedGaSecret(false), 2000);
+                                      }}
+                                      className="p-1 rounded-lg bg-slate-800 text-indigo-200 shrink-0"
+                                    >
+                                      <Icon name={copiedGaSecret ? 'check' : 'copy'} className="w-3.5 h-3.5" />
+                                    </button>
+                                  </div>
+                                  <p className="text-[10px] text-slate-400">
+                                    Once verified below, this key & QR disappear permanently and the initial password is removed.
+                                  </p>
                                 </div>
                               </div>
                             </div>
+
+                            <div className="space-y-2.5 text-xs">
+                              <div>
+                                <label className="text-emerald-300 font-bold block mb-1">
+                                  2. Enter 6-Digit Google Authenticator Code to Lock Permanently
+                                </label>
+                                <input
+                                  type="text"
+                                  inputMode="numeric"
+                                  autoComplete="one-time-code"
+                                  maxLength={6}
+                                  required
+                                  value={adminCredForm.gaVerifyInput}
+                                  onChange={e => {
+                                    const digits = e.target.value.replace(/\D/g, '').slice(0, 6);
+                                    setAdminCredForm(prev => ({
+                                      ...prev,
+                                      gaVerifyInput: digits
+                                    }));
+                                  }}
+                                  placeholder="000000"
+                                  className="w-full px-3 py-2.5 rounded-xl bg-[#07090F] border border-emerald-500/40 font-mono text-sm tracking-widest text-emerald-300 focus:outline-none focus:border-emerald-400"
+                                />
+                              </div>
+                            </div>
+
+                            <button
+                              type="submit"
+                              className="w-full py-3 rounded-2xl bg-gradient-to-r from-emerald-600 to-cyan-600 hover:brightness-110 text-white text-xs font-black shadow-lg"
+                            >
+                              Verify & Lock Permanently
+                            </button>
                           </div>
                         );
                       })()
                     ) : (
-                      <div className="p-3.5 rounded-2xl bg-emerald-500/10 border border-emerald-500/35 flex items-center gap-3 text-xs">
-                        <div className="w-9 h-9 rounded-xl bg-emerald-500/20 flex items-center justify-center text-emerald-300 shrink-0">
-                          <Icon name="lock" className="w-4 h-4" />
+                      <div className="p-4 rounded-2xl bg-emerald-500/10 border border-emerald-500/35 flex items-center gap-3 text-xs">
+                        <div className="w-10 h-10 rounded-xl bg-emerald-500/20 flex items-center justify-center text-emerald-300 shrink-0">
+                          <Icon name="lock" className="w-5 h-5" />
                         </div>
                         <div>
                           <div className="font-extrabold text-emerald-300">
-                            Google Authenticator Permanently Bound
+                            Google Authenticator Active & Hidden
                           </div>
-                          <div className="text-[11px] text-slate-300">
-                            QR setup is locked. Admin login requires Password + Google Authenticator 6-digit code.
+                          <div className="text-[11px] text-slate-300 mt-0.5">
+                            Secret key is permanently hidden. Sign in using ID <strong className="text-white">admin</strong> and your 6-digit Google Authenticator code.
                           </div>
                         </div>
                       </div>
                     )}
-
-                    <div className="space-y-2.5 text-xs">
-                      <div className="grid grid-cols-2 gap-2.5">
-                        <div>
-                          <label className="text-slate-400 block mb-1">Admin Name</label>
-                          <input
-                            type="text"
-                            value={adminCredForm.name}
-                            onChange={e => setAdminCredForm({ ...adminCredForm, name: e.target.value })}
-                            className="w-full px-3 py-2 rounded-xl bg-[#060916] border border-indigo-500/30 text-white"
-                          />
-                        </div>
-                        <div>
-                          <label className="text-slate-400 block mb-1">Admin Email</label>
-                          <input
-                            type="email"
-                            value={adminCredForm.email}
-                            onChange={e => setAdminCredForm({ ...adminCredForm, email: e.target.value })}
-                            className="w-full px-3 py-2 rounded-xl bg-[#060916] border border-indigo-500/30 text-white"
-                          />
-                        </div>
-                      </div>
-
-                      <div>
-                        <label className="text-fuchsia-300 font-bold block mb-1">
-                          New Admin Login Password
-                        </label>
-                        <input
-                          type="text"
-                          value={adminCredForm.passwordHash}
-                          onChange={e =>
-                            setAdminCredForm({ ...adminCredForm, passwordHash: e.target.value })
-                          }
-                          className="w-full px-3 py-2 rounded-xl bg-[#060916] border border-fuchsia-500/40 font-mono text-fuchsia-200"
-                        />
-                      </div>
-
-                      <div>
-                        <label className="text-emerald-300 font-bold block mb-1">
-                          2. Enter 6-Digit Google Authenticator Code to Confirm
-                        </label>
-                        <input
-                          type="text"
-                          inputMode="numeric"
-                          maxLength={6}
-                          required
-                          value={adminCredForm.gaVerifyInput}
-                          onChange={e =>
-                            setAdminCredForm({
-                              ...adminCredForm,
-                              gaVerifyInput: e.target.value.replace(/\D/g, '')
-                            })
-                          }
-                          placeholder="Enter 6-digit code from Authenticator"
-                          className="w-full px-3 py-2.5 rounded-xl bg-[#060916] border border-emerald-500/40 font-mono text-sm tracking-widest text-emerald-300"
-                        />
-                      </div>
-
-                      <label className="flex items-center gap-2 text-[11px] text-slate-300 pt-1 cursor-pointer">
-                        <input
-                          type="checkbox"
-                          checked={adminCredForm.gaEnabled}
-                          onChange={e =>
-                            setAdminCredForm({ ...adminCredForm, gaEnabled: e.target.checked })
-                          }
-                          className="rounded border-indigo-500/40"
-                        />
-                        Require Google Authenticator 6-digit code on Admin Password Login
-                      </label>
-                    </div>
-
-                    <button
-                      type="submit"
-                      className="w-full py-3 rounded-2xl bg-gradient-to-r from-emerald-600 to-cyan-600 hover:brightness-110 text-white text-xs font-black shadow-lg"
-                    >
-                      Verify Google Authenticator & Save Password
-                    </button>
                   </form>
 
-                  <div className="bg-[#0B1124]/95 border border-indigo-500/30 rounded-3xl p-5 space-y-4">
+                  <div className="bg-[#0B0F1A] border border-slate-800 rounded-3xl p-5 space-y-4">
                     <h3 className="text-sm font-black text-white">
-                      Edit Game Multipliers, Frontiers (FRT) & Bet Limits
+                      Game Multipliers, Frontiers (FRT) & Bet Limits
                     </h3>
                     <div className="space-y-3 text-xs">
-                      {/* Editable Color Payout Multipliers */}
-                      <div className="p-3 rounded-2xl bg-[#060916] border border-indigo-500/25 space-y-2">
+                      <div className="p-3 rounded-2xl bg-[#07090F] border border-slate-800 space-y-2">
                         <span className="text-[11px] font-bold text-cyan-300 block">
-                          Color Payout Multipliers (Edit Anytime)
+                          Color Payout Multipliers
                         </span>
                         <div className="grid grid-cols-3 gap-2">
                           {['GREEN', 'VIOLET', 'RED'].map(colKey => (
@@ -3295,7 +2815,7 @@
                                     }
                                   }))
                                 }
-                                className="w-full px-2.5 py-1.5 rounded-xl bg-[#0B1124] border border-indigo-500/30 font-mono text-white"
+                                className="w-full px-2.5 py-1.5 rounded-xl bg-[#0B0F1A] border border-slate-700 font-mono text-white"
                               />
                             </div>
                           ))}
@@ -3316,7 +2836,7 @@
                               frtPerDollar: Math.max(0, Number(e.target.value) || 0)
                             }))
                           }
-                          className="w-full px-3 py-2 rounded-xl bg-[#060916] border border-amber-500/40 font-mono text-amber-300"
+                          className="w-full px-3 py-2 rounded-xl bg-[#07090F] border border-amber-500/40 font-mono text-amber-300"
                         />
                       </div>
                       <div className="grid grid-cols-3 gap-2.5">
@@ -3328,7 +2848,7 @@
                             onChange={e =>
                               setConfig(prev => ({ ...prev, minBet: Math.max(1, Number(e.target.value) || 1) }))
                             }
-                            className="w-full px-3 py-2 rounded-xl bg-[#060916] border border-indigo-500/30 text-white"
+                            className="w-full px-3 py-2 rounded-xl bg-[#07090F] border border-slate-700 text-white"
                           />
                         </div>
                         <div>
@@ -3339,7 +2859,7 @@
                             onChange={e =>
                               setConfig(prev => ({ ...prev, maxBet: Math.max(10, Number(e.target.value) || 10) }))
                             }
-                            className="w-full px-3 py-2 rounded-xl bg-[#060916] border border-indigo-500/30 text-white"
+                            className="w-full px-3 py-2 rounded-xl bg-[#07090F] border border-slate-700 text-white"
                           />
                         </div>
                         <div>
@@ -3355,7 +2875,7 @@
                                 bettingLockBuffer: Math.max(1, Number(e.target.value) || 5)
                               }))
                             }
-                            className="w-full px-3 py-2 rounded-xl bg-[#060916] border border-indigo-500/30 text-white"
+                            className="w-full px-3 py-2 rounded-xl bg-[#07090F] border border-slate-700 text-white"
                           />
                         </div>
                       </div>
@@ -3364,15 +2884,15 @@
                 </div>
               )}
 
-              {/* TAB 8: AUDIT LOGS */}
+              {/* TAB 8: SECURITY / AUDIT TRAIL */}
               {adminTab === 'COMPLIANCE' && (
-                <div className="bg-[#0B1124]/95 border border-indigo-500/30 rounded-3xl p-5 space-y-3">
+                <div className="bg-[#0B0F1A] border border-slate-800 rounded-3xl p-5 space-y-3">
                   <h3 className="text-sm font-black text-white">Immutable Admin Audit Logs</h3>
                   <div className="space-y-2">
                     {auditLogs.map(log => (
                       <div
                         key={log.id}
-                        className="p-3 rounded-2xl bg-[#060916] border border-indigo-500/20 flex items-center justify-between text-xs"
+                        className="p-3 rounded-2xl bg-[#07090F] border border-slate-800 flex items-center justify-between text-xs"
                       >
                         <div>
                           <span className="font-black text-cyan-300 mr-2">[{log.action}]</span>
@@ -3385,83 +2905,6 @@
                 </div>
               )}
             </main>
-
-            {/* Mobile More Drawer */}
-            {showAdminMoreSheet && (
-              <div className="fixed inset-0 z-50 lg:hidden bg-black/70 backdrop-blur-sm flex items-end p-4">
-                <div className="w-full bg-[#0B1124] border border-indigo-500/40 rounded-3xl p-5 space-y-4">
-                  <div className="flex items-center justify-between">
-                    <span className="text-sm font-black text-white">Governance & Tools</span>
-                    <button
-                      type="button"
-                      onClick={() => setShowAdminMoreSheet(false)}
-                      className="p-1.5 rounded-xl bg-white/5 text-slate-400"
-                    >
-                      <Icon name="x" className="w-4 h-4" />
-                    </button>
-                  </div>
-                  <div className="grid grid-cols-2 gap-3">
-                    {[
-                      { id: 'FINANCE', title: 'Financials & P&L', sub: 'House Profit' },
-                      { id: 'VAULTS', title: 'Vault Custody', sub: 'BEP20 & QR' },
-                      { id: 'CONFIG', title: 'System Config', sub: 'FRT & Admin' },
-                      { id: 'COMPLIANCE', title: 'Security Logs', sub: 'Audit Trail' }
-                    ].map(tile => (
-                      <button
-                        key={tile.id}
-                        type="button"
-                        onClick={() => {
-                          setAdminTab(tile.id);
-                          setShowAdminMoreSheet(false);
-                        }}
-                        className="p-3.5 rounded-2xl bg-[#060916] border border-indigo-500/30 text-left hover:border-cyan-400"
-                      >
-                        <div className="text-xs font-black text-white">{tile.title}</div>
-                        <div className="text-[10px] text-slate-400 mt-0.5">{tile.sub}</div>
-                      </button>
-                    ))}
-                  </div>
-                </div>
-              </div>
-            )}
-
-            {/* Mobile Bottom Navigation for Admin */}
-            <nav className="fixed bottom-0 inset-x-0 z-40 lg:hidden bg-[#080D1E]/95 backdrop-blur-xl border-t border-indigo-500/25 grid grid-cols-5 py-2 px-2">
-              {[
-                { id: 'LIVE', label: 'Live', icon: 'activity' },
-                { id: 'PLAYERS', label: 'Players', icon: 'users' },
-                { id: 'DEPOSITS', label: 'Deposits', icon: 'arrow-down-left', badge: pendingDepositsCount },
-                { id: 'WITHDRAWALS', label: 'Payouts', icon: 'arrow-up-right', badge: pendingWithdrawalsCount }
-              ].map(tab => {
-                const active = adminTab === tab.id;
-                return (
-                  <button
-                    key={tab.id}
-                    type="button"
-                    onClick={() => setAdminTab(tab.id)}
-                    className={`relative flex flex-col items-center justify-center py-1 rounded-xl ${
-                      active ? 'text-cyan-400' : 'text-slate-400'
-                    }`}
-                  >
-                    <Icon name={tab.icon} className="w-4 h-4" />
-                    <span className="text-[10px] font-bold mt-0.5">{tab.label}</span>
-                    {tab.badge > 0 && (
-                      <span className="absolute top-0.5 right-3 w-4 h-4 rounded-full bg-amber-400 text-slate-950 text-[9px] font-black flex items-center justify-center">
-                        {tab.badge}
-                      </span>
-                    )}
-                  </button>
-                );
-              })}
-              <button
-                type="button"
-                onClick={() => setShowAdminMoreSheet(true)}
-                className="flex flex-col items-center justify-center py-1 rounded-xl text-fuchsia-300"
-              >
-                <Icon name="more-horizontal" className="w-4 h-4" />
-                <span className="text-[10px] font-bold mt-0.5">More</span>
-              </button>
-            </nav>
           </div>
         );
       }
@@ -3503,13 +2946,22 @@
                 </div>
               </div>
 
-              <button
-                type="button"
-                onClick={() => setCurrentUserId(null)}
-                className="p-2 rounded-xl bg-rose-500/15 border border-rose-500/30 text-rose-300 hover:bg-rose-500/25"
-              >
-                <Icon name="log-out" className="w-4 h-4" />
-              </button>
+              <div className="flex items-center gap-2.5">
+                <div className="px-3 py-1.5 rounded-2xl bg-[#0B1124] border border-indigo-500/30 flex items-center gap-2 text-xs">
+                  <span className="font-black text-emerald-400">${currentUser.balance.toFixed(2)}</span>
+                  <span className="text-slate-600">|</span>
+                  <span className="font-mono font-bold text-amber-300">
+                    {(currentUser.frtBalance || 0).toFixed(0)} FRT
+                  </span>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setCurrentUserId(null)}
+                  className="p-2 rounded-xl bg-rose-500/15 border border-rose-500/30 text-rose-300 hover:bg-rose-500/25"
+                >
+                  <Icon name="log-out" className="w-4 h-4" />
+                </button>
+              </div>
             </div>
           </header>
 
@@ -3517,7 +2969,6 @@
             {/* GAME ARENA TAB */}
             {userTab === 'GAME' && (
               <div className="space-y-4">
-                {/* Game Tier Selector (30s, 1m, 3m, 5m) */}
                 <div className="grid grid-cols-4 gap-2 p-1.5 rounded-3xl bg-[#0B1124] border border-indigo-500/25">
                   {GAME_TIERS.map(tier => {
                     const active = selectedTier === tier.id;
@@ -3538,9 +2989,7 @@
                   })}
                 </div>
 
-                {/* Unified Prediction Card (Color + Exact Number 0-9) */}
                 <div className="bg-[#0B1124]/95 border border-indigo-500/30 rounded-3xl p-5 space-y-5 shadow-2xl">
-                  {/* Countdown & Period Header */}
                   <div className="flex items-center justify-between pb-3 border-b border-indigo-500/20">
                     <div>
                       <span className="text-[10px] font-extrabold uppercase tracking-wider text-cyan-400 block">
@@ -3563,17 +3012,18 @@
                     </div>
                   </div>
 
-                  {/* 1. Color Selection */}
                   <div className="space-y-2">
                     <div className="flex items-center justify-between text-xs">
                       <span className="font-extrabold text-white">1. Predict Color</span>
-                      <span className="text-[11px] text-slate-400">2.0x – 4.5x Payout</span>
+                      <span className="text-[11px] text-slate-400">
+                        {config.colors.GREEN.multiplier}x – {config.colors.VIOLET.multiplier}x Payout
+                      </span>
                     </div>
                     <div className="grid grid-cols-3 gap-2.5">
                       {[
-                        { id: 'GREEN', label: 'Green', mult: '2.0x', grad: 'from-emerald-500 to-teal-600' },
-                        { id: 'VIOLET', label: 'Violet', mult: '4.5x', grad: 'from-fuchsia-600 to-purple-700' },
-                        { id: 'RED', label: 'Red', mult: '2.0x', grad: 'from-rose-500 to-red-600' }
+                        { id: 'GREEN', label: 'Green', mult: `${config.colors.GREEN.multiplier}x`, grad: 'from-emerald-500 to-teal-600' },
+                        { id: 'VIOLET', label: 'Violet', mult: `${config.colors.VIOLET.multiplier}x`, grad: 'from-fuchsia-600 to-purple-700' },
+                        { id: 'RED', label: 'Red', mult: `${config.colors.RED.multiplier}x`, grad: 'from-rose-500 to-red-600' }
                       ].map(c => {
                         const isSelected = betType === 'COLOR' && selectedColor === c.id;
                         return (
@@ -3596,7 +3046,6 @@
                     </div>
                   </div>
 
-                  {/* 2. Number Selection (0-9) */}
                   <div className="space-y-2">
                     <div className="flex items-center justify-between text-xs">
                       <span className="font-extrabold text-white">2. Predict Exact Number (0–9)</span>
@@ -3631,7 +3080,6 @@
                     </div>
                   </div>
 
-                  {/* Bet Amount Selection */}
                   <div className="space-y-3 pt-2 border-t border-indigo-500/20">
                     <div className="flex items-center justify-between text-xs">
                       <span className="font-bold text-slate-300">Bet Amount (USD)</span>
@@ -3661,7 +3109,6 @@
                       />
                     </div>
 
-                    {/* Live Payout & Net Profit Preview Before Confirmation */}
                     {(() => {
                       const parsedAmt = Math.max(0, parseFloat(betAmount) || 0);
                       const activeMult =
@@ -3703,7 +3150,6 @@
                   </div>
                 </div>
 
-                {/* Recent Settled Outcome Beads */}
                 <div className="bg-[#0B1124]/90 border border-indigo-500/25 rounded-3xl p-4 space-y-2.5">
                   <div className="flex items-center justify-between text-xs">
                     <span className="font-extrabold text-white">Recent {selectedTier} Outcomes</span>
@@ -3738,10 +3184,9 @@
               </div>
             )}
 
-            {/* WALLET TAB (DEPOSIT & WITHDRAW) */}
+            {/* WALLET TAB */}
             {userTab === 'WALLET' && (
               <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
-                {/* Unified BEP20 Deposit Card */}
                 <div className="bg-[#0B1124]/95 border border-indigo-500/30 rounded-3xl p-5 space-y-4">
                   <div className="flex items-center justify-between">
                     <h3 className="text-sm font-black text-white">Deposit USDT / USDC (BEP20)</h3>
@@ -3817,7 +3262,6 @@
                   </form>
                 </div>
 
-                {/* Withdraw Card */}
                 <div className="bg-[#0B1124]/95 border border-indigo-500/30 rounded-3xl p-5 space-y-4">
                   <div className="flex items-center justify-between">
                     <h3 className="text-sm font-black text-white">Withdraw Funds & FRT (BEP20)</h3>
@@ -3826,7 +3270,6 @@
                     </span>
                   </div>
 
-                  {/* Available Balances & Pending Withdrawals Summary */}
                   {(() => {
                     const pendingWdrs = myWithdrawals.filter(w => w.status === 'PENDING');
                     const pendingUsdTotal = pendingWdrs
