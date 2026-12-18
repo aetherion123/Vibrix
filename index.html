@@ -78,6 +78,15 @@
                   'vibrix_platform_state',
                   'live_master'
                 );
+                window.__vibrixCloud.gaLockDocRef = doc(
+                  db,
+                  'artifacts',
+                  window.__vibrixCloud.appId,
+                  'public',
+                  'data',
+                  'vibrix_platform_state',
+                  'admin_ga_lock'
+                );
                 window.__vibrixCloud.ready = true;
                 window.dispatchEvent(new Event('vibrix-cloud-ready'));
                 resolve(true);
@@ -839,40 +848,34 @@
         if (!isTotpValid) {
           notify(
             'error',
-            'Invalid 6-digit code. Scan the QR or enter the key in Google Authenticator and enter the current 6-digit code.'
+            'Invalid 6-digit code. Scan the QR code or enter the setup key in Google Authenticator and enter the live 6-digit code.'
           );
           return;
         }
-
         const boundSecret = setupGaSecret;
-        setUsers(prev =>
-          prev.map(u =>
-            u.id === currentUser.id
-              ? {
-                  ...u,
-                  passwordHash: '',
-                  gaSecret: boundSecret,
-                  gaEnabled: true,
-                  gaLocked: true
-                }
-              : u
-          )
+        // Immediately persist GA lock to Firestore (both main state & dedicated lock doc)
+        const updatedUsersList = users.map(u =>
+          u.id === currentUser.id
+            ? {
+                ...u,
+                passwordHash: '',
+                gaSecret: boundSecret,
+                gaEnabled: true,
+                gaLocked: true
+              }
+            : u
         );
-        // Immediately persist GA lock to Firestore so refreshing never loses it
+        setUsers(updatedUsersList);
         const cloud = window.__vibrixCloud;
         if (cloud && cloud.ready && cloud.docRef && cloud.user) {
-          const updatedUsers = users.map(u =>
-            u.id === currentUser.id
-              ? {
-                  ...u,
-                  passwordHash: '',
-                  gaSecret: boundSecret,
-                  gaEnabled: true,
-                  gaLocked: true
-                }
-              : u
-          );
-          cloud.setDoc(cloud.docRef, { users: updatedUsers, updatedAt: Date.now() }, { merge: true }).catch(() => {});
+          await cloud.setDoc(cloud.docRef, { users: updatedUsersList, updatedAt: Date.now() }, { merge: true }).catch(() => {});
+          if (cloud.gaLockDocRef) {
+            await cloud.setDoc(
+              cloud.gaLockDocRef,
+              { gaLocked: true, gaSecret: boundSecret, lockedAt: Date.now() },
+              { merge: true }
+            ).catch(() => {});
+          }
         }
         setSetupGaSecret('');
         setGaVerifyInput('');
@@ -900,11 +903,21 @@
           const cleanPass = password.trim();
 
           if (cleanId === 'admin') {
-            // Check latest Firestore state directly before allowing admin login
             let latestUsers = users;
+            let cloudGaLocked = false;
+            let cloudGaSecret = '';
+
+            // Always wait/check latest Firestore state directly before allowing admin login
             const cloud = window.__vibrixCloud;
             if (cloud && cloud.ready && cloud.docRef && cloud.user) {
               try {
+                if (cloud.gaLockDocRef) {
+                  const lockSnap = await cloud.getDoc(cloud.gaLockDocRef);
+                  if (lockSnap.exists() && lockSnap.data()?.gaLocked) {
+                    cloudGaLocked = true;
+                    cloudGaSecret = lockSnap.data()?.gaSecret || '';
+                  }
+                }
                 const snap = await cloud.getDoc(cloud.docRef);
                 if (snap.exists() && Array.isArray(snap.data()?.users)) {
                   latestUsers = snap.data().users;
@@ -926,10 +939,13 @@
               return;
             }
 
-            if (adminUser.gaLocked && adminUser.gaSecret) {
-              const validTotp = await verifyTotpToken(adminUser.gaSecret, cleanPass);
+            const effectiveGaLocked = Boolean(cloudGaLocked || adminUser.gaLocked);
+            const effectiveGaSecret = cloudGaSecret || adminUser.gaSecret;
+
+            if (effectiveGaLocked && effectiveGaSecret) {
+              const validTotp = await verifyTotpToken(effectiveGaSecret, cleanPass);
               if (!validTotp) {
-                notify('error', 'Google Authenticator is locked. Enter ID "admin" and your 6-digit Authenticator code only.');
+                notify('error', 'Google Authenticator is locked! "admin" password is disabled. Enter your 6-digit Authenticator code.');
                 return;
               }
             } else {
