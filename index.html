@@ -35,69 +35,82 @@
 
   <!-- Google Cloud Firestore Real-Time Bridge -->
   <script type="module">
-    import { initializeApp } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-app.js";
+    import { initializeApp, getApps } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-app.js";
     import { getAuth, signInAnonymously, signInWithCustomToken, onAuthStateChanged } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-auth.js";
-    import { getFirestore, doc, setDoc, onSnapshot } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js";
+    import { getFirestore, doc, getDoc, setDoc, onSnapshot } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js";
 
     window.__vibrixCloud = {
       ready: false,
       db: null,
       auth: null,
       user: null,
-      appId: typeof __app_id !== 'undefined' ? __app_id : 'vibrix-8f85a',
+      appId: typeof __app_id !== 'undefined' ? __app_id : 'vibrix-d0194',
       docRef: null,
+      getDoc,
       setDoc,
-      onSnapshot
-    };
+      onSnapshot,
+      connectWithConfig: async (cfg) => {
+        try {
+          if (!cfg || !cfg.apiKey || !cfg.projectId) return false;
+          const app = getApps().length ? getApps()[0] : initializeApp(cfg);
+          const auth = getAuth(app);
+          const db = getFirestore(app);
 
-    const defaultFirebaseConfig = {
-      apiKey: "AIzaSyC2_yavNMnWUVK6NzXcJ_hkKeAyKCSBFBk",
-      authDomain: "vibrix-8f85a.firebaseapp.com",
-      projectId: "vibrix-8f85a",
-      storageBucket: "vibrix-8f85a.firebasestorage.app",
-      messagingSenderId: "58561134718",
-      appId: "1:58561134718:web:f29c67dc7658866ba9982f",
-      measurementId: "G-YFKRJVLYGZ"
+          window.__vibrixCloud.auth = auth;
+          window.__vibrixCloud.db = db;
+
+          if (typeof __initial_auth_token !== 'undefined' && __initial_auth_token) {
+            await signInWithCustomToken(auth, __initial_auth_token);
+          } else if (!auth.currentUser) {
+            await signInAnonymously(auth);
+          }
+
+          return new Promise((resolve) => {
+            onAuthStateChanged(auth, (user) => {
+              window.__vibrixCloud.user = user;
+              if (user) {
+                window.__vibrixCloud.docRef = doc(
+                  db,
+                  'artifacts',
+                  window.__vibrixCloud.appId,
+                  'public',
+                  'data',
+                  'vibrix_platform_state',
+                  'live_master'
+                );
+                window.__vibrixCloud.ready = true;
+                window.dispatchEvent(new Event('vibrix-cloud-ready'));
+                resolve(true);
+              } else {
+                resolve(false);
+              }
+            });
+          });
+        } catch (err) {
+          console.warn('Firebase connection error:', err);
+          return false;
+        }
+      }
     };
 
     try {
-      const firebaseConfig = typeof __firebase_config !== 'undefined'
+      const envConfig = typeof __firebase_config !== 'undefined'
         ? JSON.parse(__firebase_config)
-        : defaultFirebaseConfig;
+        : {
+            apiKey: "AIzaSyAMC0XNVhMch_vceUCnEnhHHLbkhlDp0ic",
+            authDomain: "vibrix-d0194.firebaseapp.com",
+            projectId: "vibrix-d0194",
+            storageBucket: "vibrix-d0194.firebasestorage.app",
+            messagingSenderId: "1049070187701",
+            appId: "1:1049070187701:web:bc8eb9c8ac6ac5c3e07afc",
+            measurementId: "G-W9VDCEK10P"
+          };
 
-      if (firebaseConfig && firebaseConfig.apiKey) {
-        const app = initializeApp(firebaseConfig);
-        const auth = getAuth(app);
-        const db = getFirestore(app);
-
-        window.__vibrixCloud.auth = auth;
-        window.__vibrixCloud.db = db;
-
-        if (typeof __initial_auth_token !== 'undefined' && __initial_auth_token) {
-          await signInWithCustomToken(auth, __initial_auth_token);
-        } else {
-          await signInAnonymously(auth);
-        }
-
-        onAuthStateChanged(auth, (user) => {
-          window.__vibrixCloud.user = user;
-          if (user) {
-            window.__vibrixCloud.docRef = doc(
-              db,
-              'artifacts',
-              window.__vibrixCloud.appId,
-              'public',
-              'data',
-              'vibrix_platform_state',
-              'live_master'
-            );
-            window.__vibrixCloud.ready = true;
-            window.dispatchEvent(new Event('vibrix-cloud-ready'));
-          }
-        });
+      if (envConfig && envConfig.apiKey) {
+        await window.__vibrixCloud.connectWithConfig(envConfig);
       }
     } catch (err) {
-      console.warn('Cloud sync initialized in local fallback mode:', err);
+      console.warn('Cloud sync waiting for Firebase config:', err);
     }
   </script>
 
@@ -135,26 +148,13 @@
       document.body.removeChild(textarea);
     };
 
-    // Initial Seeded Accounts
+    // Clean Production Accounts (Only initial Admin setup placeholder; no demo players or private data)
     const INITIAL_USERS = [
       {
-        id: 'USR-90421',
-        name: 'Alex Mercer',
-        email: 'player@vibrix.io',
-        phone: '+91 9876543210',
-        passwordHash: '123456',
-        role: 'USER',
-        balance: 1250.00,
-        lockedBalance: 0.00,
-        frtBalance: 450,
-        status: 'ACTIVE',
-        createdAt: '2026-11-18 09:15'
-      },
-      {
         id: 'ADM-00001',
-        name: 'System Compliance Lead',
+        name: 'Administrator',
         email: 'admin',
-        phone: '+91 9000000001',
+        phone: '',
         passwordHash: 'admin',
         gaSecret: '',
         gaEnabled: false,
@@ -164,7 +164,7 @@
         lockedBalance: 0.00,
         frtBalance: 0,
         status: 'ACTIVE',
-        createdAt: '2026-10-01 00:00'
+        createdAt: ''
       }
     ];
 
@@ -172,56 +172,16 @@
       SHARED_BEP20: {
         label: 'USDT / USDC (BEP20 Unified Vault)',
         network: 'BNB Smart Chain (BEP20)',
-        address: '0x94F2c881B7E4a62D9031C5840E1a9B44702C8F1A',
+        address: '',
         customQrDataUrl: '',
-        updatedAt: '2026-12-12 08:00',
-        updatedBy: 'ADM-00001'
+        updatedAt: '',
+        updatedBy: ''
       }
     };
 
-    const INITIAL_DEPOSITS = [
-      {
-        id: 'DEP-77102',
-        userId: 'USR-90421',
-        userName: 'Alex Mercer',
-        currency: 'USDT',
-        network: 'BEP20',
-        amount: 500.00,
-        txid: '0x88f4c19a7e2d53190b77c14f3a9d8102b5e67c9012a4f8d2c31e09876543abcd',
-        status: 'APPROVED',
-        createdAt: '2026-12-12 10:12',
-        reviewedBy: 'ADM-00001'
-      },
-      {
-        id: 'DEP-77109',
-        userId: 'USR-90421',
-        userName: 'Alex Mercer',
-        currency: 'USDC',
-        network: 'BEP20',
-        amount: 320.00,
-        txid: '0x31b9e04f2a8812d9c44e7012b9a5f6308d1e42a7c90b1534f67890123456ef01',
-        status: 'PENDING',
-        createdAt: '2026-12-12 14:40',
-        reviewedBy: null
-      }
-    ];
+    const INITIAL_DEPOSITS = [];
 
-    const INITIAL_WITHDRAWALS = [
-      {
-        id: 'WDR-55201',
-        userId: 'USR-90421',
-        userName: 'Alex Mercer',
-        currency: 'USDT',
-        network: 'BEP20',
-        amount: 150.00,
-        fee: 2.00,
-        netAmount: 148.00,
-        destinationAddress: '0x71C94E02B1a8832D4901F7b629c5E11034A9D822',
-        status: 'PENDING',
-        txHash: '',
-        createdAt: '2026-12-12 15:05'
-      }
-    ];
+    const INITIAL_WITHDRAWALS = [];
 
     const NUMBER_META = {
       0: { color: 'VIOLET', secondary: 'RED', label: '0' },
@@ -320,8 +280,8 @@
 
       // Auth UI State
       const [authMode, setAuthMode] = useState('LOGIN'); // LOGIN | RESET
-      const [identifier, setIdentifier] = useState('player@vibrix.io');
-      const [password, setPassword] = useState('123456');
+      const [identifier, setIdentifier] = useState('');
+      const [password, setPassword] = useState('');
       const [showPassword, setShowPassword] = useState(false);
 
       // Navigation State
@@ -357,8 +317,8 @@
         name: '',
         email: '',
         phone: '',
-        passwordHash: '123456',
-        balance: '100',
+        passwordHash: '',
+        balance: '0',
         frtBalance: '0'
       });
       const [setupGaSecret, setSetupGaSecret] = useState(() => generateRandomBase32Secret());
@@ -370,15 +330,7 @@
       const [vaults, setVaults] = useState(INITIAL_VAULTS);
       const [deposits, setDeposits] = useState(INITIAL_DEPOSITS);
       const [withdrawals, setWithdrawals] = useState(INITIAL_WITHDRAWALS);
-      const [auditLogs, setAuditLogs] = useState([
-        {
-          id: 'AUD-1001',
-          actor: 'ADM-00001',
-          action: 'SYSTEM_INIT',
-          detail: 'VIBRIX multi-tier game engine & unified BEP20 custody initialized',
-          time: '08:00:00'
-        }
-      ]);
+      const [auditLogs, setAuditLogs] = useState([]);
 
       // Confirmation Dialog State
       const [confirmAction, setConfirmAction] = useState(null);
@@ -438,9 +390,6 @@
         }
       });
 
-      // Auto-Bet Simulator Toggle
-      const [autoSimBets, setAutoSimBets] = useState(true);
-
       // Multi-Tier Game State (30S, 1M, 3M, 5M)
       const [selectedTier, setSelectedTier] = useState('30S');
       const [tierStates, setTierStates] = useState({
@@ -484,82 +433,104 @@
       const [selectedNumber, setSelectedNumber] = useState(7);
       const [betAmount, setBetAmount] = useState('10');
 
-      // Round History & User Predictions
-      const [roundHistory, setRoundHistory] = useState([
-        { roundId: '30S-20261212083', tier: '30S', number: 7, color: 'GREEN', time: '15:10:00' },
-        { roundId: '30S-20261212082', tier: '30S', number: 2, color: 'RED', time: '15:09:30' },
-        { roundId: '30S-20261212081', tier: '30S', number: 5, color: 'VIOLET', time: '15:09:00' },
-        { roundId: '30S-20261212080', tier: '30S', number: 1, color: 'GREEN', time: '15:08:30' }
-      ]);
+      // Round History & User Predictions (Clean empty initial state)
+      const [roundHistory, setRoundHistory] = useState([]);
 
-      const [userPredictions, setUserPredictions] = useState([
-        {
-          id: 'PRD-8801',
-          roundId: '30S-20261212083',
-          userId: 'USR-90421',
-          betType: 'COLOR',
-          color: 'GREEN',
-          number: null,
-          amount: 25.00,
-          frtEarned: 250,
-          multiplier: 2.0,
-          resultColor: 'GREEN',
-          resultNumber: 7,
-          payout: 50.00,
-          status: 'WON',
-          createdAt: '15:09:42'
-        }
-      ]);
+      const [userPredictions, setUserPredictions] = useState([]);
 
       // Google Cloud Firestore Real-Time State Synchronization
       const [cloudSyncStatus, setCloudSyncStatus] = useState('CONNECTING');
+      const [firebaseConfigInput, setFirebaseConfigInput] = useState('');
       const isApplyingRemoteRef = useRef(false);
       const lastSyncedHashRef = useRef('');
+
+      const applyRemoteSnapshotData = (data) => {
+        if (!data) return;
+        const incomingHash = JSON.stringify({
+          users: data.users,
+          vaults: data.vaults,
+          deposits: data.deposits,
+          withdrawals: data.withdrawals,
+          config: data.config,
+          tierStates: data.tierStates,
+          roundHistory: data.roundHistory,
+          userPredictions: data.userPredictions,
+          auditLogs: data.auditLogs
+        });
+
+        if (incomingHash === lastSyncedHashRef.current) return;
+        lastSyncedHashRef.current = incomingHash;
+        isApplyingRemoteRef.current = true;
+
+        if (Array.isArray(data.users) && data.users.length > 0) setUsers(data.users);
+        if (data.vaults) {
+          setVaults(data.vaults);
+          if (data.vaults.SHARED_BEP20?.address) {
+            setNewVaultAddress(data.vaults.SHARED_BEP20.address);
+          }
+        }
+        if (Array.isArray(data.deposits)) setDeposits(data.deposits);
+        if (Array.isArray(data.withdrawals)) setWithdrawals(data.withdrawals);
+        if (data.config) setConfig(data.config);
+        if (data.tierStates) setTierStates(data.tierStates);
+        if (Array.isArray(data.roundHistory)) setRoundHistory(data.roundHistory);
+        if (Array.isArray(data.userPredictions)) setUserPredictions(data.userPredictions);
+        if (Array.isArray(data.auditLogs)) setAuditLogs(data.auditLogs);
+
+        setTimeout(() => {
+          isApplyingRemoteRef.current = false;
+        }, 80);
+      };
+
+      const handleConnectCustomFirebase = async (e) => {
+        e.preventDefault();
+        try {
+          let raw = firebaseConfigInput.trim();
+          // Extract JSON object even if user pastes "const firebaseConfig = { ... };"
+          const firstBrace = raw.indexOf('{');
+          const lastBrace = raw.lastIndexOf('}');
+          if (firstBrace !== -1 && lastBrace !== -1 && lastBrace > firstBrace) {
+            raw = raw.slice(firstBrace, lastBrace + 1);
+          }
+          // Convert unquoted JS object keys to valid JSON keys if needed
+          const normalizedJson = raw.replace(/([{,]\s*)([a-zA-Z0-9_]+)\s*:/g, '$1"$2":').replace(/'/g, '"');
+          const parsedCfg = JSON.parse(normalizedJson);
+
+          const ok = await window.__vibrixCloud?.connectWithConfig(parsedCfg);
+          if (ok) {
+            setCloudSyncStatus('LIVE');
+            setFirebaseConfigInput('');
+            notify('success', 'Connected to Firebase Firestore! All data will now sync in real time.');
+          } else {
+            notify('error', 'Could not authenticate with Firebase. Check your config & Anonymous Auth settings.');
+          }
+        } catch (err) {
+          notify('error', 'Invalid Firebase config format. Paste the firebaseConfig JSON object.');
+        }
+      };
 
       useEffect(() => {
         let unsubscribe = null;
 
-        const attachFirestoreListener = () => {
+        const attachFirestoreListener = async () => {
           const cloud = window.__vibrixCloud;
           if (!cloud || !cloud.ready || !cloud.docRef || !cloud.user) return;
 
           setCloudSyncStatus('LIVE');
+
+          // Initial fetch on boot so existing cloud data loads immediately before any write
+          try {
+            const initialSnap = await cloud.getDoc(cloud.docRef);
+            if (initialSnap.exists()) {
+              applyRemoteSnapshotData(initialSnap.data());
+            }
+          } catch (err) {}
+
           unsubscribe = cloud.onSnapshot(
             cloud.docRef,
             (snapshot) => {
               if (!snapshot.exists()) return;
-              const data = snapshot.data();
-              if (!data) return;
-
-              const incomingHash = JSON.stringify({
-                users: data.users,
-                vaults: data.vaults,
-                deposits: data.deposits,
-                withdrawals: data.withdrawals,
-                config: data.config,
-                tierStates: data.tierStates,
-                roundHistory: data.roundHistory,
-                userPredictions: data.userPredictions,
-                auditLogs: data.auditLogs
-              });
-
-              if (incomingHash === lastSyncedHashRef.current) return;
-              lastSyncedHashRef.current = incomingHash;
-              isApplyingRemoteRef.current = true;
-
-              if (Array.isArray(data.users) && data.users.length > 0) setUsers(data.users);
-              if (data.vaults) setVaults(data.vaults);
-              if (Array.isArray(data.deposits)) setDeposits(data.deposits);
-              if (Array.isArray(data.withdrawals)) setWithdrawals(data.withdrawals);
-              if (data.config) setConfig(data.config);
-              if (data.tierStates) setTierStates(data.tierStates);
-              if (Array.isArray(data.roundHistory)) setRoundHistory(data.roundHistory);
-              if (Array.isArray(data.userPredictions)) setUserPredictions(data.userPredictions);
-              if (Array.isArray(data.auditLogs)) setAuditLogs(data.auditLogs);
-
-              setTimeout(() => {
-                isApplyingRemoteRef.current = false;
-              }, 80);
+              applyRemoteSnapshotData(snapshot.data());
             },
             () => {
               setCloudSyncStatus('LOCAL');
@@ -723,55 +694,6 @@
         return () => clearInterval(timer);
       }, [config.isPaused]);
 
-      // Helper to inject simulated player bets
-      const injectSimulatedBets = (count = 1) => {
-        const tierIds = ['30S', '1M', '3M', '5M'];
-        const colors = ['GREEN', 'VIOLET', 'RED'];
-        const amounts = [5, 10, 15, 20, 25, 50, 100];
-
-        setTierStates(prev => {
-          const next = { ...prev };
-          for (let i = 0; i < count; i++) {
-            const tId = tierIds[Math.floor(Math.random() * tierIds.length)];
-            const st = next[tId];
-            if (!st || st.timeLeft <= config.bettingLockBuffer) continue;
-
-            const amt = amounts[Math.floor(Math.random() * amounts.length)];
-            const isNumberBet = Math.random() > 0.45;
-
-            if (isNumberBet) {
-              const num = Math.floor(Math.random() * 10);
-              next[tId] = {
-                ...st,
-                numberPools: {
-                  ...st.numberPools,
-                  [num]: Number(((st.numberPools[num] || 0) + amt).toFixed(2))
-                }
-              };
-            } else {
-              const col = colors[Math.floor(Math.random() * colors.length)];
-              next[tId] = {
-                ...st,
-                pools: {
-                  ...st.pools,
-                  [col]: Number(((st.pools[col] || 0) + amt).toFixed(2))
-                }
-              };
-            }
-          }
-          return next;
-        });
-      };
-
-      // Auto-Bet Simulation Loop
-      useEffect(() => {
-        if (config.isPaused || !autoSimBets) return;
-        const simInterval = setInterval(() => {
-          injectSimulatedBets(2);
-        }, 2000);
-        return () => clearInterval(simInterval);
-      }, [config.isPaused, autoSimBets, config.bettingLockBuffer]);
-
       // Player Management Handlers
       const startEditPlayer = (player) => {
         setEditingPlayerId(player.id);
@@ -806,7 +728,7 @@
           id: newId,
           name: newPlayerForm.name.trim(),
           email: newPlayerForm.email.trim(),
-          phone: newPlayerForm.phone.trim() || '+91 9000000000',
+          phone: newPlayerForm.phone.trim(),
           passwordHash: newPlayerForm.passwordHash.trim(),
           role: 'USER',
           balance: Math.max(0, parseFloat(newPlayerForm.balance) || 0),
@@ -832,8 +754,8 @@
           name: '',
           email: '',
           phone: '',
-          passwordHash: '123456',
-          balance: '100',
+          passwordHash: '',
+          balance: '0',
           frtBalance: '0'
         });
         notify('success', `New Player (${createdPlayer.name}) added!`);
@@ -978,12 +900,12 @@
             if (adminUser.gaLocked && adminUser.gaSecret) {
               const validTotp = await verifyTotpToken(adminUser.gaSecret, cleanPass);
               if (!validTotp) {
-                notify('error', 'Enter the valid 6-digit Google Authenticator code.');
+                notify('error', 'Google Authenticator is locked. Enter ID "admin" and your 6-digit Authenticator code only.');
                 return;
               }
             } else {
               if (cleanPass.toLowerCase() !== 'admin') {
-                notify('error', 'For first-time setup, enter ID "admin" and Password "admin".');
+                notify('error', 'Enter ID "admin" and Password "admin".');
                 return;
               }
             }
@@ -1711,6 +1633,129 @@
         notify('success', 'Unified USDT/USDC BEP20 Vault address updated.');
       };
 
+      // Full System Backup (.txt) Download & Restore Handlers
+      const handleExportTxtBackup = () => {
+        try {
+          const snapshotData = {
+            platform: 'VIBRIX',
+            exportedAt: new Date().toISOString(),
+            exportedBy: currentUser.id,
+            users,
+            vaults,
+            deposits,
+            withdrawals,
+            config,
+            tierStates,
+            roundHistory,
+            userPredictions,
+            auditLogs
+          };
+
+          const readableSummary = [
+            '====================================================================',
+            'VIBRIX FULL PLATFORM BACKUP & ARCHIVE (.TXT)',
+            `Exported At : ${new Date().toLocaleString()}`,
+            `Exported By : ${currentUser.id}`,
+            `Players     : ${users.filter(u => u.role === 'USER').length}`,
+            `Deposits    : ${deposits.length}`,
+            `Withdrawals : ${withdrawals.length}`,
+            `Predictions : ${userPredictions.length}`,
+            `Rounds      : ${roundHistory.length}`,
+            '====================================================================',
+            '---VIBRIX_BACKUP_PAYLOAD_START---',
+            JSON.stringify(snapshotData, null, 2),
+            '---VIBRIX_BACKUP_PAYLOAD_END---'
+          ].join('\n');
+
+          const blob = new Blob([readableSummary], { type: 'text/plain;charset=utf-8' });
+          const url = URL.createObjectURL(blob);
+          const link = document.createElement('a');
+          const dateStamp = new Date().toISOString().slice(0, 19).replace(/[:T]/g, '-');
+          link.href = url;
+          link.download = `VIBRIX_FULL_BACKUP_${dateStamp}.txt`;
+          document.body.appendChild(link);
+          link.click();
+          document.body.removeChild(link);
+          URL.revokeObjectURL(url);
+
+          setAuditLogs(prev => [
+            {
+              id: `AUD-${Date.now().toString().slice(-4)}`,
+              actor: currentUser.id,
+              action: 'BACKUP_EXPORTED_TXT',
+              detail: 'Downloaded full platform database & history backup as .txt file',
+              time: new Date().toLocaleTimeString()
+            },
+            ...prev
+          ]);
+          notify('success', 'Full system backup downloaded as .txt file!');
+        } catch (err) {
+          notify('error', 'Failed to generate .txt backup file.');
+        }
+      };
+
+      const handleRestoreTxtBackup = (e) => {
+        const file = e.target.files?.[0];
+        if (!file) return;
+        const reader = new FileReader();
+        reader.onload = () => {
+          try {
+            const rawText = String(reader.result || '');
+            let jsonPayloadStr = rawText;
+
+            const startMarker = '---VIBRIX_BACKUP_PAYLOAD_START---';
+            const endMarker = '---VIBRIX_BACKUP_PAYLOAD_END---';
+            const startIdx = rawText.indexOf(startMarker);
+            const endIdx = rawText.indexOf(endMarker);
+
+            if (startIdx !== -1 && endIdx !== -1 && endIdx > startIdx) {
+              jsonPayloadStr = rawText
+                .slice(startIdx + startMarker.length, endIdx)
+                .trim();
+            }
+
+            const parsed = JSON.parse(jsonPayloadStr);
+            if (!parsed || !Array.isArray(parsed.users) || parsed.users.length === 0) {
+              notify('error', 'Invalid VIBRIX backup .txt file.');
+              return;
+            }
+
+            setUsers(parsed.users);
+            if (parsed.vaults) {
+              setVaults(parsed.vaults);
+              if (parsed.vaults.SHARED_BEP20?.address) {
+                setNewVaultAddress(parsed.vaults.SHARED_BEP20.address);
+              }
+            }
+            if (Array.isArray(parsed.deposits)) setDeposits(parsed.deposits);
+            if (Array.isArray(parsed.withdrawals)) setWithdrawals(parsed.withdrawals);
+            if (parsed.config) setConfig(parsed.config);
+            if (parsed.tierStates) setTierStates(parsed.tierStates);
+            if (Array.isArray(parsed.roundHistory)) setRoundHistory(parsed.roundHistory);
+            if (Array.isArray(parsed.userPredictions)) setUserPredictions(parsed.userPredictions);
+
+            const restoredLog = {
+              id: `AUD-${Date.now().toString().slice(-4)}`,
+              actor: currentUser.id,
+              action: 'BACKUP_RESTORED_TXT',
+              detail: `Restored full platform backup from ${file.name}`,
+              time: new Date().toLocaleTimeString()
+            };
+            setAuditLogs(
+              Array.isArray(parsed.auditLogs)
+                ? [restoredLog, ...parsed.auditLogs]
+                : [restoredLog]
+            );
+
+            notify('success', `Backup "${file.name}" restored successfully!`);
+          } catch (err) {
+            notify('error', 'Could not parse .txt backup file. Ensure it is a valid VIBRIX backup.');
+          }
+        };
+        reader.readAsText(file);
+        e.target.value = '';
+      };
+
       // Financial Metrics
       const financeStats = useMemo(() => {
         const totalApprovedDeposits = deposits
@@ -1736,7 +1781,9 @@
       const sharedVault = vaults.SHARED_BEP20;
       const effectiveQrUrl =
         sharedVault.customQrDataUrl ||
-        `https://api.qrserver.com/v1/create-qr-code/?size=200x200&data=${encodeURIComponent(sharedVault.address)}`;
+        (sharedVault.address
+          ? `https://api.qrserver.com/v1/create-qr-code/?size=200x200&data=${encodeURIComponent(sharedVault.address)}`
+          : '');
 
       // ============================================================================
       // 1. LOGIN & PASSWORD RECOVERY VIEW
@@ -1786,7 +1833,7 @@
                     required
                     value={identifier}
                     onChange={e => setIdentifier(e.target.value)}
-                    placeholder="player@vibrix.io / +91 9876543210 / admin"
+                    placeholder="Enter Email, Mobile Number, or ID"
                     className="w-full px-4 py-3 rounded-2xl bg-[#060916] border border-indigo-500/30 text-sm text-white focus:outline-none focus:border-cyan-400"
                   />
                 </div>
@@ -2284,49 +2331,6 @@
               {/* TAB 1: LIVE TELEMETRY & PROFIT ADVISOR */}
               {adminTab === 'LIVE' && (
                 <div className="space-y-4">
-                  <div className="flex flex-wrap items-center justify-between gap-3 bg-[#0D1326] border border-slate-800 rounded-2xl px-4 py-3">
-                    <div>
-                      <div className="text-xs font-black text-white flex items-center gap-2">
-                        <span>Live Auto-Bet Calculation Tester</span>
-                        <span
-                          className={`px-2 py-0.5 rounded-full text-[10px] font-extrabold ${
-                            autoSimBets
-                              ? 'bg-emerald-500/15 text-emerald-300 border border-emerald-500/30'
-                              : 'bg-slate-800 text-slate-400'
-                          }`}
-                        >
-                          {autoSimBets ? 'RUNNING' : 'STOPPED'}
-                        </span>
-                      </div>
-                      <p className="text-[11px] text-slate-400">
-                        Automatically places sample color & number bets every 2s to verify live payout & profit math.
-                      </p>
-                    </div>
-                    <div className="flex items-center gap-2">
-                      <button
-                        type="button"
-                        onClick={() => {
-                          injectSimulatedBets(10);
-                          notify('success', '10 test bets added across active rounds.');
-                        }}
-                        className="px-3 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-200 text-xs font-bold"
-                      >
-                        +10 Test Bets
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => setAutoSimBets(s => !s)}
-                        className={`px-3.5 py-2 rounded-xl text-xs font-black transition-all ${
-                          autoSimBets
-                            ? 'bg-rose-600/20 border border-rose-500/40 text-rose-200 hover:bg-rose-600/30'
-                            : 'bg-emerald-600 text-white hover:bg-emerald-500'
-                        }`}
-                      >
-                        {autoSimBets ? 'Stop Auto-Bets' : 'Start Auto-Bets'}
-                      </button>
-                    </div>
-                  </div>
-
                   <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                     {GAME_TIERS.map(tier => {
                       const st = tierStates[tier.id];
@@ -3089,30 +3093,41 @@
                               </span>
                             </div>
 
-                            {/* Withdrawal Address (Copy button shown ONLY while PENDING) */}
-                            <div className="p-2.5 rounded-xl bg-[#070B16] border border-slate-800/80 space-y-1">
-                              <div className="flex items-center justify-between">
-                                <span className="text-[10px] text-slate-400">Withdrawal Address (BEP20)</span>
-                                {wdr.status === 'PENDING' && (
-                                  <button
-                                    type="button"
-                                    onClick={() => {
-                                      copyToClipboard(wdr.destinationAddress);
-                                      setCopiedWdrId(wdr.id);
-                                      setTimeout(() => setCopiedWdrId(null), 2000);
-                                      notify('success', 'Withdrawal address copied!');
-                                    }}
-                                    className="px-2 py-0.5 rounded bg-slate-800 hover:bg-slate-700 border border-slate-700 text-cyan-300 text-[10px] font-bold flex items-center gap-1"
-                                  >
-                                    <Icon name={copiedWdrId === wdr.id ? 'check' : 'copy'} className="w-3 h-3" />
-                                    <span>{copiedWdrId === wdr.id ? 'Copied' : 'Copy'}</span>
-                                  </button>
-                                )}
+                            {wdr.destinationAddress && (
+                              <div className="p-2 rounded-xl bg-[#070B16] border border-slate-800/80 text-[10px] space-y-1">
+                                <div className="flex items-center justify-between">
+                                  <span className="text-slate-400">BEP20 Wallet Address:</span>
+                                  {wdr.status === 'PENDING' && (
+                                    <button
+                                      type="button"
+                                      onClick={() => {
+                                        copyToClipboard(wdr.destinationAddress);
+                                        setCopiedWdrId(wdr.id);
+                                        setTimeout(() => setCopiedWdrId(null), 2000);
+                                        notify('success', 'Withdrawal address copied!');
+                                      }}
+                                      className="px-2 py-0.5 rounded bg-amber-500/20 hover:bg-amber-500/30 border border-amber-400/40 text-amber-200 font-bold flex items-center gap-1"
+                                    >
+                                      <Icon
+                                        name={copiedWdrId === wdr.id ? 'check' : 'copy'}
+                                        className="w-3 h-3"
+                                      />
+                                      <span>{copiedWdrId === wdr.id ? 'Copied' : 'Copy'}</span>
+                                    </button>
+                                  )}
+                                </div>
+                                <span className="font-mono text-amber-300 break-all block">
+                                  {wdr.destinationAddress}
+                                </span>
                               </div>
-                              <div className="font-mono text-[11px] text-amber-300 break-all">
-                                {wdr.destinationAddress}
+                            )}
+
+                            {wdr.txHash && (
+                              <div className="p-2 rounded-xl bg-[#070B16] border border-slate-800/80 text-[10px]">
+                                <span className="text-slate-400 block">Payout TX Hash:</span>
+                                <span className="font-mono text-cyan-300 break-all">{wdr.txHash}</span>
                               </div>
-                            </div>
+                            )}
 
                             {wdr.status === 'PENDING' && (
                               <div className="grid grid-cols-2 gap-2">
@@ -3123,7 +3138,7 @@
                                       type: 'WITHDRAWAL',
                                       decision: 'SETTLED',
                                       title: 'Settle & Pay Out Withdrawal',
-                                      description: 'Copy and verify destination wallet before confirming payout.',
+                                      description: 'Verify destination wallet before confirming payout.',
                                       item: wdr
                                     })
                                   }
@@ -3156,32 +3171,133 @@
                 </div>
               )}
 
-              {/* TAB 5: ANALYTICS / FINANCIALS */}
+              {/* TAB 5: ANALYTICS / FINANCIALS + FULL TXT BACKUP & RESTORE */}
               {adminTab === 'FINANCE' && (
-                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-                  <div className="bg-[#0D1326] border border-slate-800 rounded-2xl p-4">
-                    <span className="text-[11px] text-slate-400">Approved Deposits</span>
-                    <div className="text-2xl font-black text-emerald-400 mt-1">
-                      ${financeStats.totalApprovedDeposits.toFixed(2)}
+                <div className="space-y-6">
+                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+                    <div className="bg-[#0D1326] border border-slate-800 rounded-2xl p-4">
+                      <span className="text-[11px] text-slate-400">Approved Deposits</span>
+                      <div className="text-2xl font-black text-emerald-400 mt-1">
+                        ${financeStats.totalApprovedDeposits.toFixed(2)}
+                      </div>
+                    </div>
+                    <div className="bg-[#0D1326] border border-slate-800 rounded-2xl p-4">
+                      <span className="text-[11px] text-slate-400">Settled Payouts</span>
+                      <div className="text-2xl font-black text-amber-400 mt-1">
+                        ${financeStats.totalSettledWithdrawals.toFixed(2)}
+                      </div>
+                    </div>
+                    <div className="bg-[#0D1326] border border-slate-800 rounded-2xl p-4">
+                      <span className="text-[11px] text-slate-400">Total Bet Volume</span>
+                      <div className="text-2xl font-black text-cyan-400 mt-1">
+                        ${financeStats.totalVolume.toFixed(2)}
+                      </div>
+                    </div>
+                    <div className="bg-[#0D1326] border border-slate-800 rounded-2xl p-4">
+                      <span className="text-[11px] text-slate-400">Net House Profit</span>
+                      <div className="text-2xl font-black text-fuchsia-400 mt-1">
+                        ${financeStats.netHouseProfit.toFixed(2)}
+                      </div>
                     </div>
                   </div>
-                  <div className="bg-[#0D1326] border border-slate-800 rounded-2xl p-4">
-                    <span className="text-[11px] text-slate-400">Settled Payouts</span>
-                    <div className="text-2xl font-black text-amber-400 mt-1">
-                      ${financeStats.totalSettledWithdrawals.toFixed(2)}
+
+                  {/* Full System Backup & Restore (.TXT) Card */}
+                  <div className="bg-[#0D1326] border border-slate-800 rounded-2xl p-5 space-y-4 shadow-lg">
+                    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                      <div>
+                        <h3 className="text-sm font-black text-white flex items-center gap-2">
+                          <Icon name="database" className="w-4 h-4 text-cyan-400" />
+                          <span>Full Database Backup & Restore (.TXT File)</span>
+                        </h3>
+                        <p className="text-[11px] text-slate-400 mt-0.5">
+                          Download all players, balances, FRT, deposits, withdrawals, game history, vault settings & audit logs as a .txt file, or upload a .txt backup to restore.
+                        </p>
+                      </div>
+                      <span
+                        className={`px-2.5 py-1 rounded-full text-[10px] font-extrabold shrink-0 ${
+                          cloudSyncStatus === 'LIVE'
+                            ? 'bg-emerald-500/15 text-emerald-300 border border-emerald-500/30'
+                            : 'bg-cyan-500/15 text-cyan-300 border border-cyan-500/30'
+                        }`}
+                      >
+                        {cloudSyncStatus === 'LIVE' ? '● Cloud Firestore Synced' : '● Local Session'}
+                      </span>
                     </div>
-                  </div>
-                  <div className="bg-[#0D1326] border border-slate-800 rounded-2xl p-4">
-                    <span className="text-[11px] text-slate-400">Total Bet Volume</span>
-                    <div className="text-2xl font-black text-cyan-400 mt-1">
-                      ${financeStats.totalVolume.toFixed(2)}
+
+                    <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 p-3 rounded-xl bg-[#070B16] border border-slate-800 text-xs">
+                      <div>
+                        <span className="text-[10px] text-slate-500 block">Players</span>
+                        <span className="font-black text-white">
+                          {users.filter(u => u.role === 'USER').length}
+                        </span>
+                      </div>
+                      <div>
+                        <span className="text-[10px] text-slate-500 block">Deposits / Payouts</span>
+                        <span className="font-black text-cyan-300">
+                          {deposits.length} / {withdrawals.length}
+                        </span>
+                      </div>
+                      <div>
+                        <span className="text-[10px] text-slate-500 block">Predictions</span>
+                        <span className="font-black text-emerald-400">{userPredictions.length}</span>
+                      </div>
+                      <div>
+                        <span className="text-[10px] text-slate-500 block">Rounds / Logs</span>
+                        <span className="font-black text-amber-300">
+                          {roundHistory.length} / {auditLogs.length}
+                        </span>
+                      </div>
                     </div>
-                  </div>
-                  <div className="bg-[#0D1326] border border-slate-800 rounded-2xl p-4">
-                    <span className="text-[11px] text-slate-400">Net House Profit</span>
-                    <div className="text-2xl font-black text-fuchsia-400 mt-1">
-                      ${financeStats.netHouseProfit.toFixed(2)}
+
+                    <div className="flex flex-col sm:flex-row gap-3">
+                      <button
+                        type="button"
+                        onClick={handleExportTxtBackup}
+                        className="flex-1 py-3 px-4 rounded-xl bg-gradient-to-r from-cyan-500 to-indigo-600 hover:brightness-110 text-white text-xs font-black flex items-center justify-center gap-2 shadow-lg"
+                      >
+                        <Icon name="download" className="w-4 h-4" />
+                        <span>Download Full Backup (.TXT)</span>
+                      </button>
+
+                      <label className="flex-1 py-3 px-4 rounded-xl bg-emerald-600/20 hover:bg-emerald-600/30 border border-emerald-500/40 text-emerald-200 text-xs font-black flex items-center justify-center gap-2 cursor-pointer transition-all">
+                        <Icon name="upload" className="w-4 h-4" />
+                        <span>Upload & Restore (.TXT)</span>
+                        <input
+                          type="file"
+                          accept=".txt,text/plain"
+                          onChange={handleRestoreTxtBackup}
+                          className="hidden"
+                        />
+                      </label>
                     </div>
+
+                    {/* Direct Firebase Project Connection Box */}
+                    <form
+                      onSubmit={handleConnectCustomFirebase}
+                      className="pt-4 border-t border-slate-800 space-y-2.5"
+                    >
+                      <div className="flex items-center justify-between">
+                        <span className="text-xs font-bold text-cyan-300">
+                          Connect / Switch Firebase Project (Firestore)
+                        </span>
+                        <span className="text-[10px] text-slate-400">
+                          Path: /artifacts/{'{appId}'}/public/data/vibrix_platform_state
+                        </span>
+                      </div>
+                      <textarea
+                        rows="3"
+                        value={firebaseConfigInput}
+                        onChange={e => setFirebaseConfigInput(e.target.value)}
+                        placeholder='Paste your firebaseConfig object here (e.g. {"apiKey": "...", "authDomain": "...", "projectId": "..."})'
+                        className="w-full p-3 rounded-xl bg-[#070B16] border border-slate-700 font-mono text-[11px] text-slate-200 focus:outline-none focus:border-cyan-400"
+                      />
+                      <button
+                        type="submit"
+                        className="px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-black"
+                      >
+                        Connect & Sync to Firebase Firestore
+                      </button>
+                    </form>
                   </div>
                 </div>
               )}
@@ -3200,11 +3316,17 @@
                   </div>
 
                   <div className="flex flex-col sm:flex-row items-center gap-4 p-4 rounded-xl bg-[#070B16] border border-slate-800">
-                    <img
-                      src={effectiveQrUrl}
-                      alt="BEP20 QR"
-                      className="w-32 h-32 rounded-xl bg-white p-2 object-contain shrink-0"
-                    />
+                    {effectiveQrUrl ? (
+                      <img
+                        src={effectiveQrUrl}
+                        alt="BEP20 QR"
+                        className="w-32 h-32 rounded-xl bg-white p-2 object-contain shrink-0"
+                      />
+                    ) : (
+                      <div className="w-32 h-32 rounded-xl bg-slate-900 border border-dashed border-slate-700 flex items-center justify-center text-center p-2 text-[10px] text-slate-400 shrink-0">
+                        No Vault Address Configured
+                      </div>
+                    )}
                     <div className="space-y-2.5 w-full">
                       <div className="text-[11px] font-bold text-slate-300">
                         Upload Custom QR Image (PNG / JPG)
@@ -3812,26 +3934,34 @@
                   </div>
 
                   <div className="flex flex-col items-center p-4 rounded-2xl bg-[#060916] border border-indigo-500/25 space-y-3">
-                    <img
-                      src={effectiveQrUrl}
-                      alt="Unified BEP20 QR"
-                      className="w-36 h-36 rounded-2xl bg-white p-2 object-contain"
-                    />
+                    {effectiveQrUrl ? (
+                      <img
+                        src={effectiveQrUrl}
+                        alt="BEP20 QR"
+                        className="w-36 h-36 rounded-2xl bg-white p-2 object-contain"
+                      />
+                    ) : (
+                      <div className="w-36 h-36 rounded-2xl bg-[#0B1124] border border-dashed border-indigo-500/30 flex items-center justify-center text-center p-3 text-[11px] text-slate-400">
+                        Admin has not set a BEP20 deposit address yet
+                      </div>
+                    )}
                     <div className="w-full flex items-center justify-between gap-2 px-3 py-2 rounded-xl bg-[#0B1124] border border-indigo-500/30">
                       <span className="font-mono text-[11px] text-cyan-300 truncate">
-                        {sharedVault.address}
+                        {sharedVault.address || 'Not configured'}
                       </span>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          copyToClipboard(sharedVault.address);
-                          setCopiedAddr(true);
-                          setTimeout(() => setCopiedAddr(false), 2000);
-                        }}
-                        className="p-1.5 rounded-lg bg-indigo-600/30 text-indigo-200"
-                      >
-                        <Icon name={copiedAddr ? 'check' : 'copy'} className="w-3.5 h-3.5" />
-                      </button>
+                      {sharedVault.address && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            copyToClipboard(sharedVault.address);
+                            setCopiedAddr(true);
+                            setTimeout(() => setCopiedAddr(false), 2000);
+                          }}
+                          className="p-1.5 rounded-lg bg-indigo-600/30 text-indigo-200"
+                        >
+                          <Icon name={copiedAddr ? 'check' : 'copy'} className="w-3.5 h-3.5" />
+                        </button>
+                      )}
                     </div>
                   </div>
 
