@@ -858,6 +858,22 @@
               : u
           )
         );
+        // Immediately persist GA lock to Firestore so refreshing never loses it
+        const cloud = window.__vibrixCloud;
+        if (cloud && cloud.ready && cloud.docRef && cloud.user) {
+          const updatedUsers = users.map(u =>
+            u.id === currentUser.id
+              ? {
+                  ...u,
+                  passwordHash: '',
+                  gaSecret: boundSecret,
+                  gaEnabled: true,
+                  gaLocked: true
+                }
+              : u
+          );
+          cloud.setDoc(cloud.docRef, { users: updatedUsers, updatedAt: Date.now() }, { merge: true }).catch(() => {});
+        }
         setSetupGaSecret('');
         setGaVerifyInput('');
         setAuditLogs(prev => [
@@ -884,8 +900,21 @@
           const cleanPass = password.trim();
 
           if (cleanId === 'admin') {
+            // Check latest Firestore state directly before allowing admin login
+            let latestUsers = users;
+            const cloud = window.__vibrixCloud;
+            if (cloud && cloud.ready && cloud.docRef && cloud.user) {
+              try {
+                const snap = await cloud.getDoc(cloud.docRef);
+                if (snap.exists() && Array.isArray(snap.data()?.users)) {
+                  latestUsers = snap.data().users;
+                  setUsers(latestUsers);
+                }
+              } catch (err) {}
+            }
+
             const adminUser =
-              users.find(u => u.role === 'ADMIN') ||
+              latestUsers.find(u => u.role === 'ADMIN') ||
               INITIAL_USERS.find(u => u.role === 'ADMIN');
 
             if (!adminUser) {
