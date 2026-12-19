@@ -369,6 +369,10 @@
       const [pendingVaultConfirm, setPendingVaultConfirm] = useState(false);
       const qrFileInputRef = useRef(null);
       const isEditingVaultRef = useRef(false);
+      const pendingVaultConfirmRef = useRef(false);
+      useEffect(() => {
+        pendingVaultConfirmRef.current = pendingVaultConfirm;
+      }, [pendingVaultConfirm]);
       const [depositCurrency, setDepositCurrency] = useState('USDT');
       const [depositAmount, setDepositAmount] = useState('100');
       const [depositTxid, setDepositTxid] = useState('');
@@ -472,7 +476,7 @@
         if (Array.isArray(data.users) && data.users.length > 0) setUsers(data.users);
         if (data.vaults) {
           setVaults(data.vaults);
-          if (!isEditingVaultRef.current && data.vaults.SHARED_BEP20?.address) {
+          if (!isEditingVaultRef.current && !pendingVaultConfirmRef.current && data.vaults.SHARED_BEP20?.address) {
             setNewVaultAddress(data.vaults.SHARED_BEP20.address);
           }
         }
@@ -3462,9 +3466,6 @@
                       onFocus={() => {
                         isEditingVaultRef.current = true;
                       }}
-                      onBlur={() => {
-                        isEditingVaultRef.current = false;
-                      }}
                       onChange={e => {
                         isEditingVaultRef.current = true;
                         setNewVaultAddress(e.target.value);
@@ -3476,7 +3477,10 @@
                     {!pendingVaultConfirm ? (
                       <button
                         type="button"
-                        onClick={() => setPendingVaultConfirm(true)}
+                        onClick={() => {
+                          isEditingVaultRef.current = true;
+                          setPendingVaultConfirm(true);
+                        }}
                         className="w-full py-3 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-black text-xs"
                       >
                         Update Deposit Address
@@ -3507,6 +3511,7 @@
                           <button
                             type="button"
                             onClick={() => {
+                              isEditingVaultRef.current = false;
                               setPendingVaultConfirm(false);
                               setVault2faInput('');
                             }}
@@ -3517,7 +3522,7 @@
                           <button
                             type="button"
                             onClick={handleConfirmVaultSave}
-                            className="flex-1 py-2 rounded-xl bg-emerald-600 text-white text-xs font-black"
+                            className="flex-1 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-black"
                           >
                             Confirm Save
                           </button>
@@ -3528,6 +3533,7 @@
                 </div>
               )}
 
+              {/* TAB 7: SETTINGS & ONE-TIME GOOGLE AUTHENTICATOR */}
               {adminTab === 'CONFIG' && (
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
                   <form
@@ -3734,6 +3740,7 @@
                 </div>
               )}
 
+              {/* TAB 8: SECURITY / AUDIT TRAIL */}
               {adminTab === 'COMPLIANCE' && (
                 <div className="bg-[#0D1326] border border-slate-800 rounded-2xl p-5 space-y-3">
                   <h3 className="text-sm font-black text-white">Immutable Admin Audit Logs</h3>
@@ -3758,6 +3765,9 @@
         );
       }
 
+      // ============================================================================
+      // 3. PLAYER ARENA & WALLET VIEW
+      // ============================================================================
       const myPredictions = userPredictions.filter(p => p.userId === currentUser.id);
       const myDeposits = deposits.filter(d => d.userId === currentUser.id);
       const myWithdrawals = withdrawals.filter(w => w.userId === currentUser.id);
@@ -3777,6 +3787,7 @@
             </div>
           )}
 
+          {/* Minimal Header */}
           <header className="sticky top-0 z-30 bg-[#080D1E]/90 backdrop-blur-xl border-b border-indigo-500/20 px-4 py-3">
             <div className="max-w-4xl mx-auto flex items-center justify-between">
               <div className="flex items-center gap-2.5">
@@ -3802,6 +3813,7 @@
           </header>
 
           <main className="max-w-4xl mx-auto p-4 space-y-5">
+            {/* GAME ARENA TAB */}
             {userTab === 'GAME' && (
               <div className="space-y-4">
                 <div className="grid grid-cols-4 gap-2 p-1.5 rounded-3xl bg-[#0B1124] border border-indigo-500/25">
@@ -3847,6 +3859,7 @@
                     </div>
                   </div>
 
+                  {/* 1. Color Selection */}
                   <div className="space-y-2">
                     <div className="flex items-center justify-between text-xs">
                       <span className="font-extrabold text-white">1. Predict Color</span>
@@ -3881,6 +3894,7 @@
                     </div>
                   </div>
 
+                  {/* 2. Number Selection (0-9) */}
                   <div className="space-y-2">
                     <div className="flex items-center justify-between text-xs">
                       <span className="font-extrabold text-white">2. Predict Exact Number (0–9)</span>
@@ -3915,6 +3929,7 @@
                     </div>
                   </div>
 
+                  {/* Bet Amount Selection */}
                   <div className="space-y-3 pt-2 border-t border-indigo-500/20">
                     <div className="flex items-center justify-between text-xs">
                       <span className="font-bold text-slate-300">Bet Amount (USD)</span>
@@ -3985,6 +4000,7 @@
                   </div>
                 </div>
 
+                {/* Recent Settled Outcome Beads */}
                 <div className="bg-[#0B1124]/90 border border-indigo-500/25 rounded-3xl p-4 space-y-2.5">
                   <div className="flex items-center justify-between text-xs">
                     <span className="font-extrabold text-white">Recent {selectedTier} Outcomes</span>
@@ -4019,6 +4035,7 @@
               </div>
             )}
 
+            {/* WALLET TAB (DEPOSIT & WITHDRAW) */}
             {userTab === 'WALLET' && (
               <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
                 <div className="bg-[#0B1124]/95 border border-indigo-500/30 rounded-3xl p-5 space-y-4">
@@ -4157,6 +4174,7 @@
                   </form>
                 </div>
 
+                {/* Withdraw Card */}
                 <div className="bg-[#0B1124]/95 border border-indigo-500/30 rounded-3xl p-5 space-y-4">
                   <div className="flex items-center justify-between">
                     <h3 className="text-sm font-black text-white">Withdraw Funds & FRT (BEP20)</h3>
@@ -4347,6 +4365,7 @@
               </div>
             )}
 
+            {/* HISTORY TAB */}
             {userTab === 'HISTORY' && (
               <div className="bg-[#0B1124]/95 border border-indigo-500/30 rounded-3xl p-5 space-y-3">
                 <h3 className="text-sm font-black text-white">My Prediction & FRT Mining History</h3>
@@ -4395,6 +4414,7 @@
             )}
           </main>
 
+          {/* Bottom Navigation for Player */}
           <nav className="fixed bottom-0 inset-x-0 z-40 bg-[#080D1E]/95 backdrop-blur-xl border-t border-indigo-500/25 grid grid-cols-3 py-2 px-4 max-w-4xl mx-auto">
             {[
               { id: 'GAME', label: 'Arena', icon: 'sparkles' },
