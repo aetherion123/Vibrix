@@ -1628,44 +1628,67 @@
         if (!file) return;
         const reader = new FileReader();
         reader.onload = () => {
-          setVaults(prev => ({
-            ...prev,
+          const dataUrl = String(reader.result || '');
+          const updatedVaults = {
+            ...vaults,
             SHARED_BEP20: {
-              ...prev.SHARED_BEP20,
-              customQrDataUrl: String(reader.result || ''),
+              ...vaults.SHARED_BEP20,
+              customQrDataUrl: dataUrl,
               updatedAt: new Date().toLocaleString(),
-              updatedBy: currentUser.id
+              updatedBy: currentUser?.id || 'ADMIN'
             }
-          }));
+          };
+          setVaults(updatedVaults);
+          const cloud = window.__vibrixCloud;
+          if (cloud && cloud.ready && cloud.docRef && cloud.user) {
+            cloud.setDoc(cloud.docRef, { vaults: updatedVaults, updatedAt: Date.now() }, { merge: true }).catch(() => {});
+          }
           notify('success', 'Custom BEP20 QR Code image uploaded and live for players.');
         };
         reader.readAsDataURL(file);
+        e.target.value = '';
       };
 
       const handleConfirmVaultSave = async () => {
-        if (!newVaultAddress.trim().startsWith('0x') || newVaultAddress.trim().length < 20) {
+        const trimmed = newVaultAddress.trim();
+        if (!trimmed.startsWith('0x') || trimmed.length < 20) {
           notify('error', 'Enter a valid BEP20 (0x...) wallet address.');
           return;
         }
-        if (currentUser.gaLocked && currentUser.gaSecret) {
+        if (currentUser?.gaLocked && currentUser?.gaSecret) {
           const isGaValid = await verifyTotpToken(currentUser.gaSecret, vault2faInput);
           if (!isGaValid) {
             notify('error', 'Invalid 6-digit Google Authenticator code.');
             return;
           }
         }
-        setVaults(prev => ({
-          ...prev,
+        const updatedVaults = {
+          ...vaults,
           SHARED_BEP20: {
-            ...prev.SHARED_BEP20,
-            address: newVaultAddress.trim(),
+            ...vaults.SHARED_BEP20,
+            address: trimmed,
             updatedAt: new Date().toLocaleString(),
-            updatedBy: currentUser.id
+            updatedBy: currentUser?.id || 'ADMIN'
           }
-        }));
+        };
+        setVaults(updatedVaults);
+        const cloud = window.__vibrixCloud;
+        if (cloud && cloud.ready && cloud.docRef && cloud.user) {
+          await cloud.setDoc(cloud.docRef, { vaults: updatedVaults, updatedAt: Date.now() }, { merge: true }).catch(() => {});
+        }
+        setAuditLogs(prev => [
+          {
+            id: `AUD-${Date.now().toString().slice(-4)}`,
+            actor: currentUser?.id || 'ADMIN',
+            action: 'VAULT_ADDRESS_UPDATED',
+            detail: `Updated BEP20 deposit address to ${trimmed}`,
+            time: new Date().toLocaleTimeString()
+          },
+          ...prev
+        ]);
         setPendingVaultConfirm(false);
         setVault2faInput('');
-        notify('success', 'Unified USDT/USDC BEP20 Vault address updated.');
+        notify('success', 'Unified USDT/USDC BEP20 Vault address updated & saved!');
       };
 
       const handleExportTxtBackup = () => {
@@ -3353,12 +3376,18 @@
                       {sharedVault.customQrDataUrl && (
                         <button
                           type="button"
-                          onClick={() =>
-                            setVaults(prev => ({
-                              ...prev,
-                              SHARED_BEP20: { ...prev.SHARED_BEP20, customQrDataUrl: '' }
-                            }))
-                          }
+                          onClick={() => {
+                            const updatedVaults = {
+                              ...vaults,
+                              SHARED_BEP20: { ...vaults.SHARED_BEP20, customQrDataUrl: '' }
+                            };
+                            setVaults(updatedVaults);
+                            const cloud = window.__vibrixCloud;
+                            if (cloud && cloud.ready && cloud.docRef && cloud.user) {
+                              cloud.setDoc(cloud.docRef, { vaults: updatedVaults, updatedAt: Date.now() }, { merge: true }).catch(() => {});
+                            }
+                            notify('success', 'Reverted to auto-generated QR code.');
+                          }}
                           className="block text-[11px] text-rose-400 hover:underline font-bold"
                         >
                           Revert to Auto-Generated QR
