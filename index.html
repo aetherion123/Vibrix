@@ -157,7 +157,7 @@
       document.body.removeChild(textarea);
     };
 
-    // Clean Production Accounts (Only initial Admin setup placeholder; no demo players or private data)
+    // Clean Production Accounts
     const INITIAL_USERS = [
       {
         id: 'ADM-00001',
@@ -189,7 +189,6 @@
     };
 
     const INITIAL_DEPOSITS = [];
-
     const INITIAL_WITHDRAWALS = [];
 
     const NUMBER_META = {
@@ -288,14 +287,14 @@
       );
 
       // Auth UI State
-      const [authMode, setAuthMode] = useState('LOGIN'); // LOGIN | RESET
+      const [authMode, setAuthMode] = useState('LOGIN');
       const [identifier, setIdentifier] = useState('');
       const [password, setPassword] = useState('');
       const [showPassword, setShowPassword] = useState(false);
 
       // Navigation State
-      const [userTab, setUserTab] = useState('GAME'); // GAME | WALLET | HISTORY
-      const [adminTab, setAdminTab] = useState('LIVE'); // LIVE | PLAYERS | DEPOSITS | WITHDRAWALS | FINANCE | VAULTS | CONFIG | COMPLIANCE
+      const [userTab, setUserTab] = useState('GAME');
+      const [adminTab, setAdminTab] = useState('LIVE');
       const [isAdminDrawerOpen, setIsAdminDrawerOpen] = useState(false);
 
       // Toast Notification
@@ -437,20 +436,19 @@
       });
 
       // Player Selection State
-      const [betType, setBetType] = useState('COLOR'); // COLOR | NUMBER
+      const [betType, setBetType] = useState('COLOR');
       const [selectedColor, setSelectedColor] = useState('GREEN');
       const [selectedNumber, setSelectedNumber] = useState(7);
       const [betAmount, setBetAmount] = useState('10');
 
-      // Round History & User Predictions (Clean empty initial state)
       const [roundHistory, setRoundHistory] = useState([]);
-
       const [userPredictions, setUserPredictions] = useState([]);
 
       // Google Cloud Firestore Real-Time State Synchronization
       const [cloudSyncStatus, setCloudSyncStatus] = useState('CONNECTING');
       const [firebaseConfigInput, setFirebaseConfigInput] = useState('');
       const isApplyingRemoteRef = useRef(false);
+      const isCloudHydratedRef = useRef(false);
       const lastSyncedHashRef = useRef('');
 
       const applyRemoteSnapshotData = (data) => {
@@ -488,20 +486,18 @@
 
         setTimeout(() => {
           isApplyingRemoteRef.current = false;
-        }, 80);
+        }, 50);
       };
 
       const handleConnectCustomFirebase = async (e) => {
         e.preventDefault();
         try {
           let raw = firebaseConfigInput.trim();
-          // Extract JSON object even if user pastes "const firebaseConfig = { ... };"
           const firstBrace = raw.indexOf('{');
           const lastBrace = raw.lastIndexOf('}');
           if (firstBrace !== -1 && lastBrace !== -1 && lastBrace > firstBrace) {
             raw = raw.slice(firstBrace, lastBrace + 1);
           }
-          // Convert unquoted JS object keys to valid JSON keys if needed
           const normalizedJson = raw.replace(/([{,]\s*)([a-zA-Z0-9_]+)\s*:/g, '$1"$2":').replace(/'/g, '"');
           const parsedCfg = JSON.parse(normalizedJson);
 
@@ -527,21 +523,26 @@
 
           setCloudSyncStatus('LIVE');
 
-          // Initial fetch on boot so existing cloud data loads immediately before any write
           try {
             const initialSnap = await cloud.getDoc(cloud.docRef);
             if (initialSnap.exists()) {
               applyRemoteSnapshotData(initialSnap.data());
             }
-          } catch (err) {}
+          } catch (err) {
+            console.warn('Initial cloud load error:', err);
+          } finally {
+            isCloudHydratedRef.current = true;
+          }
 
           unsubscribe = cloud.onSnapshot(
             cloud.docRef,
             (snapshot) => {
+              isCloudHydratedRef.current = true;
               if (!snapshot.exists()) return;
               applyRemoteSnapshotData(snapshot.data());
             },
-            () => {
+            (err) => {
+              console.warn('Firestore listener error:', err);
               setCloudSyncStatus('LOCAL');
             }
           );
@@ -566,10 +567,11 @@
         };
       }, []);
 
-      // Push local state mutations to Google Cloud Firestore in real time
+      // Push local state mutations to Google Cloud Firestore INSTANTLY & permanently
       useEffect(() => {
         const cloud = window.__vibrixCloud;
         if (!cloud || !cloud.ready || !cloud.docRef || !cloud.user) return;
+        if (!isCloudHydratedRef.current) return;
         if (isApplyingRemoteRef.current) return;
 
         const payload = {
@@ -600,11 +602,9 @@
         if (currentHash === lastSyncedHashRef.current) return;
         lastSyncedHashRef.current = currentHash;
 
-        const debounceSave = setTimeout(() => {
-          cloud.setDoc(cloud.docRef, payload, { merge: true }).catch(() => {});
-        }, 250);
-
-        return () => clearTimeout(debounceSave);
+        cloud.setDoc(cloud.docRef, payload, { merge: true }).catch((err) => {
+          console.warn('Instant cloud save failed:', err);
+        });
       }, [users, vaults, deposits, withdrawals, config, tierStates, roundHistory, userPredictions, auditLogs]);
 
       // Live 30s Google Authenticator timer for Admin one-time setup
@@ -837,7 +837,7 @@
         notify('success', `Player ${playerId} profile, password & FRT balance updated.`);
       };
 
-      // One-Time Google Authenticator Binding (Hides Key Forever & Disables Initial Password)
+      // One-Time Google Authenticator Binding
       const handleBindGoogleAuthenticatorOnce = async (e) => {
         e.preventDefault();
         if (currentUser.gaLocked && currentUser.gaSecret) {
@@ -853,7 +853,6 @@
           return;
         }
         const boundSecret = setupGaSecret;
-        // Immediately persist GA lock to Firestore (both main state & dedicated lock doc)
         const updatedUsersList = users.map(u =>
           u.id === currentUser.id
             ? {
@@ -907,7 +906,6 @@
             let cloudGaLocked = false;
             let cloudGaSecret = '';
 
-            // Always wait/check latest Firestore state directly before allowing admin login
             const cloud = window.__vibrixCloud;
             if (cloud && cloud.ready && cloud.docRef && cloud.user) {
               try {
@@ -987,7 +985,6 @@
         }
       };
 
-      // Active Tier Derived Values
       const activeTierState = tierStates[selectedTier] || tierStates['30S'];
       const activeRoundId = `${selectedTier}-${activeTierState.roundNumber}`;
       const isBettingLocked = config.isPaused || activeTierState.timeLeft <= config.bettingLockBuffer;
@@ -1084,7 +1081,7 @@
         notify('success', `Prediction placed: $${amt.toFixed(2)} on ${selectionLabel}`);
       };
 
-      // Automatic BNB Smart Chain (BEP20) RPC Transaction Lookup & Verification (Flicker-free)
+      // Automatic BNB Smart Chain (BEP20) RPC Transaction Lookup & Verification
       useEffect(() => {
         const cleanTx = depositTxid.trim();
         if (!cleanTx) {
@@ -1242,7 +1239,6 @@
         };
       }, [depositTxid, vaults.SHARED_BEP20?.address]);
 
-      // User Deposit Submission (Requires Verified On-Chain Admin Address Match)
       const handleUserDepositSubmit = (e) => {
         e.preventDefault();
         if (!txScanResult || !txScanResult.isAddressMatch) {
@@ -1294,7 +1290,6 @@
         );
       };
 
-      // User Withdrawal Submission
       const handleUserWithdrawSubmit = (e) => {
         e.preventDefault();
         const isFrt = withdrawCurrency === 'FRT';
@@ -1368,7 +1363,6 @@
         );
       };
 
-      // Admin Deposit Decision
       const handleAdminDepositDecision = (deposit, decision) => {
         setDeposits(prev =>
           prev.map(d =>
@@ -1400,7 +1394,6 @@
         notify('success', `Deposit ${deposit.id} marked as ${decision}.`);
       };
 
-      // Admin Edit Any Deposit (PENDING, APPROVED, or REJECTED)
       const startEditDeposit = (deposit) => {
         setEditingDepositId(deposit.id);
         setEditDepositForm({
@@ -1473,7 +1466,6 @@
         notify('success', `Deposit ${deposit.id} updated successfully.`);
       };
 
-      // Admin Withdrawal Decision
       const handleAdminWithdrawalDecision = (withdrawal, decision) => {
         const isFrt = withdrawal.currency === 'FRT';
         setWithdrawals(prev =>
@@ -1528,7 +1520,6 @@
         notify('success', `Withdrawal ${withdrawal.id} marked as ${decision}.`);
       };
 
-      // Admin Edit Any Withdrawal (PENDING, SETTLED, or REJECTED)
       const startEditWithdrawal = (withdrawal) => {
         setEditingWithdrawalId(withdrawal.id);
         setEditWithdrawalForm({
@@ -1632,7 +1623,6 @@
         notify('success', `Withdrawal ${withdrawal.id} updated successfully.`);
       };
 
-      // Vault Update & Custom QR Upload Handlers
       const handleQrFileUpload = (e) => {
         const file = e.target.files?.[0];
         if (!file) return;
@@ -1678,7 +1668,6 @@
         notify('success', 'Unified USDT/USDC BEP20 Vault address updated.');
       };
 
-      // Full System Backup (.txt) Download & Restore Handlers
       const handleExportTxtBackup = () => {
         try {
           const snapshotData = {
@@ -1801,7 +1790,6 @@
         e.target.value = '';
       };
 
-      // Financial Metrics
       const financeStats = useMemo(() => {
         const totalApprovedDeposits = deposits
           .filter(d => d.status === 'APPROVED')
@@ -1830,9 +1818,6 @@
           ? `https://api.qrserver.com/v1/create-qr-code/?size=200x200&data=${encodeURIComponent(sharedVault.address)}`
           : '');
 
-      // ============================================================================
-      // 1. LOGIN & PASSWORD RECOVERY VIEW
-      // ============================================================================
       if (!currentUser) {
         const isAdminTyped = identifier.trim().toLowerCase() === 'admin';
         const storedAdmin = users.find(u => u.role === 'ADMIN');
@@ -1964,9 +1949,6 @@
         );
       }
 
-      // ============================================================================
-      // 2. ADMIN COMMAND CENTER VIEW (CLICK-TO-OPEN SIDE DRAWER)
-      // ============================================================================
       if (currentUser.role === 'ADMIN') {
         const pendingDepositsCount = deposits.filter(d => d.status === 'PENDING').length;
         const pendingWithdrawalsCount = withdrawals.filter(w => w.status === 'PENDING').length;
@@ -1999,7 +1981,6 @@
               </div>
             )}
 
-            {/* Slide-Over Side Drawer (Opens when Menu button is clicked) */}
             {isAdminDrawerOpen && (
               <div className="fixed inset-0 z-50 flex">
                 <div
@@ -2098,7 +2079,6 @@
               </div>
             )}
 
-            {/* Confirmation Modal for Deposit / Withdrawal */}
             {confirmAction && (
               <div className="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center p-4">
                 <div className="w-full max-w-md bg-[#0D1326] border border-slate-700 rounded-2xl p-6 space-y-4 shadow-2xl">
@@ -2214,7 +2194,6 @@
               </div>
             )}
 
-            {/* Add New Player Modal */}
             {showAddPlayerModal && (
               <div className="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center p-4">
                 <form
@@ -2324,7 +2303,6 @@
               </div>
             )}
 
-            {/* Clean Top Bar with Side Drawer Trigger */}
             <header className="sticky top-0 z-30 bg-[#0B1021]/95 backdrop-blur-xl border-b border-slate-800/80 px-4 lg:px-8 h-14 flex items-center justify-between">
               <div className="flex items-center gap-3">
                 <button
@@ -2371,9 +2349,7 @@
               </div>
             </header>
 
-            {/* Main Admin Content */}
             <main className="flex-1 p-4 lg:p-8 max-w-7xl mx-auto w-full space-y-6">
-              {/* TAB 1: LIVE TELEMETRY & PROFIT ADVISOR */}
               {adminTab === 'LIVE' && (
                 <div className="space-y-4">
                   <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
@@ -2614,7 +2590,6 @@
                 </div>
               )}
 
-              {/* TAB 2: PLAYERS DIRECTORY */}
               {adminTab === 'PLAYERS' && (
                 <div className="space-y-4">
                   <div className="flex items-center justify-between">
@@ -2792,7 +2767,6 @@
                 </div>
               )}
 
-              {/* TAB 3: DEPOSITS (EDITABLE IN ANY STATE) */}
               {adminTab === 'DEPOSITS' && (
                 <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
                   {deposits.map(dep => {
@@ -2972,7 +2946,6 @@
                 </div>
               )}
 
-              {/* TAB 4: WITHDRAWALS / PAYOUTS (EDITABLE IN ANY STATE) */}
               {adminTab === 'WITHDRAWALS' && (
                 <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
                   {withdrawals.map(wdr => {
@@ -3216,7 +3189,6 @@
                 </div>
               )}
 
-              {/* TAB 5: ANALYTICS / FINANCIALS + FULL TXT BACKUP & RESTORE */}
               {adminTab === 'FINANCE' && (
                 <div className="space-y-6">
                   <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
@@ -3246,7 +3218,6 @@
                     </div>
                   </div>
 
-                  {/* Full System Backup & Restore (.TXT) Card */}
                   <div className="bg-[#0D1326] border border-slate-800 rounded-2xl p-5 space-y-4 shadow-lg">
                     <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                       <div>
@@ -3316,7 +3287,6 @@
                       </label>
                     </div>
 
-                    {/* Direct Firebase Project Connection Box */}
                     <form
                       onSubmit={handleConnectCustomFirebase}
                       className="pt-4 border-t border-slate-800 space-y-2.5"
@@ -3347,7 +3317,6 @@
                 </div>
               )}
 
-              {/* TAB 6: TREASURY / VAULTS */}
               {adminTab === 'VAULTS' && (
                 <div className="max-w-xl bg-[#0D1326] border border-slate-800 rounded-2xl p-6 space-y-5 shadow-lg">
                   <div className="flex items-center justify-between">
@@ -3464,7 +3433,6 @@
                 </div>
               )}
 
-              {/* TAB 7: SETTINGS & ONE-TIME GOOGLE AUTHENTICATOR */}
               {adminTab === 'CONFIG' && (
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
                   <form
@@ -3671,7 +3639,6 @@
                 </div>
               )}
 
-              {/* TAB 8: SECURITY / AUDIT TRAIL */}
               {adminTab === 'COMPLIANCE' && (
                 <div className="bg-[#0D1326] border border-slate-800 rounded-2xl p-5 space-y-3">
                   <h3 className="text-sm font-black text-white">Immutable Admin Audit Logs</h3>
@@ -3696,9 +3663,6 @@
         );
       }
 
-      // ============================================================================
-      // 3. PLAYER ARENA & WALLET VIEW
-      // ============================================================================
       const myPredictions = userPredictions.filter(p => p.userId === currentUser.id);
       const myDeposits = deposits.filter(d => d.userId === currentUser.id);
       const myWithdrawals = withdrawals.filter(w => w.userId === currentUser.id);
@@ -3718,7 +3682,6 @@
             </div>
           )}
 
-          {/* Minimal Header */}
           <header className="sticky top-0 z-30 bg-[#080D1E]/90 backdrop-blur-xl border-b border-indigo-500/20 px-4 py-3">
             <div className="max-w-4xl mx-auto flex items-center justify-between">
               <div className="flex items-center gap-2.5">
@@ -3744,7 +3707,6 @@
           </header>
 
           <main className="max-w-4xl mx-auto p-4 space-y-5">
-            {/* GAME ARENA TAB */}
             {userTab === 'GAME' && (
               <div className="space-y-4">
                 <div className="grid grid-cols-4 gap-2 p-1.5 rounded-3xl bg-[#0B1124] border border-indigo-500/25">
@@ -3790,7 +3752,6 @@
                     </div>
                   </div>
 
-                  {/* 1. Color Selection */}
                   <div className="space-y-2">
                     <div className="flex items-center justify-between text-xs">
                       <span className="font-extrabold text-white">1. Predict Color</span>
@@ -3825,7 +3786,6 @@
                     </div>
                   </div>
 
-                  {/* 2. Number Selection (0-9) */}
                   <div className="space-y-2">
                     <div className="flex items-center justify-between text-xs">
                       <span className="font-extrabold text-white">2. Predict Exact Number (0–9)</span>
@@ -3860,7 +3820,6 @@
                     </div>
                   </div>
 
-                  {/* Bet Amount Selection */}
                   <div className="space-y-3 pt-2 border-t border-indigo-500/20">
                     <div className="flex items-center justify-between text-xs">
                       <span className="font-bold text-slate-300">Bet Amount (USD)</span>
@@ -3931,7 +3890,6 @@
                   </div>
                 </div>
 
-                {/* Recent Settled Outcome Beads */}
                 <div className="bg-[#0B1124]/90 border border-indigo-500/25 rounded-3xl p-4 space-y-2.5">
                   <div className="flex items-center justify-between text-xs">
                     <span className="font-extrabold text-white">Recent {selectedTier} Outcomes</span>
@@ -3966,10 +3924,8 @@
               </div>
             )}
 
-            {/* WALLET TAB (DEPOSIT & WITHDRAW) */}
             {userTab === 'WALLET' && (
               <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
-                {/* Unified BEP20 Deposit Card with Steady Verification Card */}
                 <div className="bg-[#0B1124]/95 border border-indigo-500/30 rounded-3xl p-5 space-y-4">
                   <div className="flex items-center justify-between">
                     <h3 className="text-sm font-black text-white">Deposit USDT / USDC (BEP20)</h3>
@@ -4024,7 +3980,6 @@
                       />
                     </div>
 
-                    {/* Unified, Steady Verification & Confirmation Card (No flickering) */}
                     {(isVerifyingTx || txScanError || txScanResult) && (
                       <div className="rounded-2xl bg-[#060916] border border-indigo-500/35 p-4 space-y-3 shadow-lg">
                         <div className="flex items-center justify-between border-b border-indigo-500/20 pb-2">
@@ -4107,7 +4062,6 @@
                   </form>
                 </div>
 
-                {/* Withdraw Card */}
                 <div className="bg-[#0B1124]/95 border border-indigo-500/30 rounded-3xl p-5 space-y-4">
                   <div className="flex items-center justify-between">
                     <h3 className="text-sm font-black text-white">Withdraw Funds & FRT (BEP20)</h3>
@@ -4298,7 +4252,6 @@
               </div>
             )}
 
-            {/* HISTORY TAB */}
             {userTab === 'HISTORY' && (
               <div className="bg-[#0B1124]/95 border border-indigo-500/30 rounded-3xl p-5 space-y-3">
                 <h3 className="text-sm font-black text-white">My Prediction & FRT Mining History</h3>
@@ -4347,7 +4300,6 @@
             )}
           </main>
 
-          {/* Bottom Navigation for Player */}
           <nav className="fixed bottom-0 inset-x-0 z-40 bg-[#080D1E]/95 backdrop-blur-xl border-t border-indigo-500/25 grid grid-cols-3 py-2 px-4 max-w-4xl mx-auto">
             {[
               { id: 'GAME', label: 'Arena', icon: 'sparkles' },
